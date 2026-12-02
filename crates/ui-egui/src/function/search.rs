@@ -11,10 +11,10 @@ use egui_phosphor::regular as icon;
 use materialcraft_engine::{FunctionEdit, LibraryItem};
 use std::collections::BTreeSet;
 
-/// Every operation the canvas takes, then the library's functions, matching all words of `text`
-/// (label, id or group), names that start with the first word first
-pub(crate) fn candidates(app: &MaterialCraftApp, editor: &FunctionEditor, text: &str) -> Vec<FunctionSearchCandidate> {
+/// Matching operations and library functions filtered by `wire` when opened from a dragged port.
+pub(crate) fn candidates_for(app: &MaterialCraftApp, editor: &FunctionEditor, text: &str, wire: Option<SearchWire>) -> Vec<FunctionSearchCandidate> {
     let Some(target) = editor.command_target() else { return Vec::new() };
+    let graph = editor.current(app);
     let mut all: Vec<(String, FunctionSearchCandidate)> = target
         .available_operations(&app.session)
         .map(|operation| {
@@ -47,6 +47,10 @@ pub(crate) fn candidates(app: &MaterialCraftApp, editor: &FunctionEditor, text: 
             let haystack = format!("{} {} {}", candidate.label.to_lowercase(), id.to_lowercase(), candidate.group.to_lowercase());
             words.iter().all(|word| haystack.contains(word.as_str()))
         })
+        .filter(|(_, candidate)| {
+            let (Some(wire), Some(graph)) = (wire, graph) else { return true };
+            super::wire_compatibility::compatible_with_wire(app, graph, wire, &candidate.entry)
+        })
         // Placement ids differ across categories; deduplicate the underlying function after matching
         .filter(|(_, candidate)| {
             let source = match &candidate.entry {
@@ -67,6 +71,12 @@ pub(crate) fn candidates(app: &MaterialCraftApp, editor: &FunctionEditor, text: 
 pub(crate) fn pick(app: &mut MaterialCraftApp, editor: &mut FunctionEditor, search: &FunctionSearch, candidate: &FunctionSearchCandidate) {
     let before = editor.selection.clone();
     let at = [search.at.x - crate::graph::NODE_W * 0.5, search.at.y - 20.0];
+    let target_input = match search.wire {
+        Some(SearchWire::From(from)) => {
+            editor.current(app).and_then(|graph| super::wire_compatibility::compatible_input_slot(app, graph, from, &candidate.entry)).unwrap_or(0)
+        }
+        _ => 0,
+    };
     super::library::insert(app, editor, &candidate.entry, at);
     let Some(&id) = editor.selection.first().filter(|_| editor.selection != before && editor.selection.len() == 1) else { return };
 
@@ -74,8 +84,8 @@ pub(crate) fn pick(app: &mut MaterialCraftApp, editor: &mut FunctionEditor, sear
         Some(SearchWire::From(from)) => {
             // Nodes without inputs (constants, variables) take no wire
             let inputs = editor.current(app).and_then(|graph| graph.node(id)).map_or(0, |node| node.inputs.len());
-            if inputs > 0 {
-                editor.edit(app, FunctionEdit::Connect { from, to: id, input: 0 }, false);
+            if target_input < inputs {
+                editor.edit(app, FunctionEdit::Connect { from, to: id, input: target_input }, false);
             }
         }
         Some(SearchWire::To(to, input)) => editor.edit(app, FunctionEdit::Connect { from: id, to, input }, false),
@@ -119,12 +129,13 @@ pub(super) fn show(app: &mut MaterialCraftApp, editor: &mut FunctionEditor, ui: 
                     reveal = true;
                 }
             });
-            let list = candidates(app, editor, &search.text);
+            let list = candidates_for(app, editor, &search.text, search.wire);
             let (up, down, enter) = ui.input(|input| {
                 let pressed = |key| !blocked && input.key_pressed(key);
                 (pressed(egui::Key::ArrowUp), pressed(egui::Key::ArrowDown), pressed(egui::Key::Enter))
             });
             let escape = !blocked && crate::framework::escape_pressed(ui.ctx());
+            search.selected_index = search.selected_index.min(list.len().saturating_sub(1));
             if down {
                 search.selected_index = (search.selected_index + 1).min(list.len().saturating_sub(1));
             }

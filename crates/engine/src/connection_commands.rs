@@ -59,10 +59,27 @@ fn connect(session: &mut Session, parameters: &J) -> Result<J> {
 }
 
 pub(crate) fn connection_input(session: &Session, from: NodeId, from_port: &str, to: NodeId) -> Result<String> {
-    session
-        .input_ports(to)
-        .into_iter()
-        .find(|port| validate_connection(session, from, from_port, to, port).is_ok())
+    let graph = session.graph()?;
+    let source_node = graph.node(from)?;
+    let target_node = graph.node(to)?;
+    let source_is_value = materialcraft_nodes::output_port_value_type(graph, from, from_port).map_err(|error| bad("graph.connect", error))?.is_some();
+    let source_kind = if source_is_value {
+        materialcraft_nodes::PortKind::Value
+    } else {
+        materialcraft_eval::ports(&session.pkg, graph, source_node)
+            .1
+            .into_iter()
+            .find(|port| port.id == from_port)
+            .map_or(materialcraft_nodes::PortKind::Any, |port| port.kind)
+    };
+    let target_ports = materialcraft_eval::ports(&session.pkg, graph, target_node).0;
+    let is_passthrough = matches!(target_node.def.as_str(), "output" | "dot");
+
+    target_ports
+        .iter()
+        .find(|port| (is_passthrough || source_kind.connects_to(port.kind)) && validate_connection(session, from, from_port, to, &port.id).is_ok())
+        .or_else(|| target_ports.iter().find(|port| validate_connection(session, from, from_port, to, &port.id).is_ok()))
+        .map(|port| port.id.clone())
         .ok_or_else(|| bad("graph.connect", "the target has no compatible input"))
 }
 

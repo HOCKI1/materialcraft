@@ -120,7 +120,7 @@ pub type Result<T> = std::result::Result<T, EngineError>;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 mod startup;
-pub use startup::{new_session, sample_session};
+pub use startup::{new_session, sample_session, startup_session};
 
 mod atomic_sample;
 mod atomic_sample_commands;

@@ -11,6 +11,7 @@ mod port_label;
 pub(crate) mod properties;
 pub(crate) mod search;
 mod search_wire;
+mod wire_compatibility;
 
 pub(crate) use actions::{enabled, invoke};
 use function_drag::FunctionDrag;

@@ -47,7 +47,7 @@ async fn run(canvas: web_sys::HtmlCanvasElement) -> Result<(), String> {
     step(0.3, "Downloading the material library…").await;
     download_library().await;
     step(0.5, "Preparing a new package…").await;
-    let session = materialcraft_engine::new_session();
+    let session = materialcraft_engine::startup_session();
     step(0.8, "Starting the renderer…").await;
     let mut options = eframe::WebOptions::default();
     if query().contains("webgl")

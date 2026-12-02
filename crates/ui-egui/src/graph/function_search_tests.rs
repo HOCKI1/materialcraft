@@ -181,7 +181,7 @@ fn function_search_lists_each_tagged_library_function_once() {
     let editor = frames.app.function_editor.as_ref().unwrap();
 
     for text in ["TaggedSearchFixture", "TaggedSearchFixture maths", "TaggedSearchFixture constant"] {
-        let candidates = crate::function::search::candidates(&frames.app, editor, text);
+        let candidates = crate::function::search::candidates_for(&frames.app, editor, text, None);
 
         assert_eq!(candidates.len(), 2, "one result per package, matching every category: {text}");
         let sources: BTreeSet<_> = candidates
@@ -223,7 +223,7 @@ fn processor_search_and_toolbar_keep_both_samplers_available() {
         let target = FunctionGraphTarget::Parameter { node: owner, parameter: "function".into() };
         let parent_count = frames.app.session.graph().unwrap().nodes.len();
         let editor = frames.app.function_editor.as_ref().unwrap();
-        let candidates = crate::function::search::candidates(&frames.app, editor, "sample");
+        let candidates = crate::function::search::candidates_for(&frames.app, editor, "sample", None);
         for operation in ["samplelum", "samplecol"] {
             assert!(
                 candidates.iter().any(|candidate| matches!(&candidate.entry,
@@ -237,4 +237,64 @@ fn processor_search_and_toolbar_keep_both_samplers_available() {
         }
         assert_eq!(frames.app.session.graph().unwrap().nodes.len(), parent_count);
     }
+}
+
+#[test]
+fn function_wire_search_filters_by_port_direction_and_type() {
+    let mut frames = Frames::new(new_session());
+    frames.app.run("file.new", json!({"kind": "function"})).unwrap();
+    let mut graph = FunctionGraph::default();
+    let float1 = graph.add_constant(Value::Float(1.0));
+    let bool1 = graph.add_constant(Value::Bool(true));
+    let float2 = graph.add_constant(Value::Float2([1.0, 2.0]));
+    let add = graph.add("add", &[float2], None);
+    graph.nodes.last_mut().unwrap().inputs = vec![Some(float2), None];
+    let and_node = graph.add("and", &[], None);
+    let sample = graph.add("samplecol", &[], None);
+    graph.output = Some(float1);
+    frames.app.run("graph.function.set", json!({"function": graph})).unwrap();
+    frames.run(Vec::new(), Modifiers::NONE);
+
+    let editor = frames.app.function_editor.as_ref().unwrap();
+    let ids = |wire| {
+        crate::function::search::candidates_for(&frames.app, editor, "", Some(wire))
+            .into_iter()
+            .filter_map(|candidate| match candidate.entry {
+                crate::function::library::FunctionLibraryDrag::Operation(op) => Some(op),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let from_float1 = ids(SearchWire::From(float1));
+    assert!(from_float1.contains(&"add".into()));
+    assert!(from_float1.contains(&"cartesian".into()));
+    assert!(from_float1.contains(&"ifelse".into()));
+    assert!(!from_float1.contains(&"const_float1".into()));
+    assert!(!from_float1.contains(&"get_float1".into()));
+    assert!(!from_float1.contains(&"and".into()));
+    assert!(!from_float1.contains(&"samplecol".into()));
+
+    let from_bool = ids(SearchWire::From(bool1));
+    assert!(from_bool.contains(&"and".into()));
+    assert!(from_bool.contains(&"ifelse".into()));
+    assert!(!from_bool.contains(&"add".into()));
+    assert!(!from_bool.contains(&"sin".into()));
+
+    let to_and = ids(SearchWire::To(and_node, 0));
+    assert!(to_and.contains(&"const_bool".into()));
+    assert!(to_and.contains(&"eq".into()));
+    assert!(!to_and.contains(&"const_float1".into()));
+    assert!(!to_and.contains(&"add".into()));
+
+    let to_sample = ids(SearchWire::To(sample, 0));
+    assert!(to_sample.contains(&"const_float2".into()));
+    assert!(to_sample.contains(&"vector2".into()));
+    assert!(!to_sample.contains(&"const_float1".into()));
+    assert!(!to_sample.contains(&"const_int2".into()));
+
+    let to_add_rhs = ids(SearchWire::To(add, 1));
+    assert!(to_add_rhs.contains(&"const_float2".into()));
+    assert!(!to_add_rhs.contains(&"const_float1".into()));
+    assert!(!to_add_rhs.contains(&"const_int2".into()));
 }

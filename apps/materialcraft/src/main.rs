@@ -98,7 +98,7 @@ fn parse_args(argv: &[std::ffi::OsString]) -> Result<Option<Args>, String> {
 }
 
 fn initial_session(args: &Args) -> Session {
-    let mut s = materialcraft_engine::new_session();
+    let mut s = materialcraft_engine::startup_session();
     if let Some(f) = &args.file {
         match materialcraft_engine::file_cmds::open_file(&mut s, f).map_err(|e| e.to_string()) {
             Ok(()) => {}

@@ -310,3 +310,23 @@ fn background_pins_preserve_connected_images_through_sbs() {
         assert!(loaded.cooked.nodes[&node.id].error.is_none());
     }
 }
+
+#[test]
+fn connect_from_prefers_matching_port_kind_on_multi_input_nodes() {
+    let mut session = new_session();
+    let noise = add(&mut session, "perlin_noise");
+    let normal = add(&mut session, "normal");
+
+    let blur_color = NodeId(
+        execute(&mut session, "graph.node.add", &json!({"def": "non_uniform_blur_color", "connectFrom": {"node": noise.0}})).unwrap()["id"].as_u64().unwrap(),
+    );
+    let warp_gray = NodeId(
+        execute(&mut session, "graph.node.add", &json!({"def": "vector_warp_grayscale", "connectFrom": {"node": normal.0}})).unwrap()["id"].as_u64().unwrap(),
+    );
+    let blend = NodeId(execute(&mut session, "graph.node.add", &json!({"def": "blend", "connectFrom": {"node": noise.0}})).unwrap()["id"].as_u64().unwrap());
+
+    let graph = session.graph().unwrap();
+    assert_eq!(graph.input_of(blur_color, "blur_map").map(|c| c.from), Some(noise));
+    assert_eq!(graph.input_of(warp_gray, "vector_map").map(|c| c.from), Some(normal));
+    assert_eq!(graph.input_of(blend, "foreground").map(|c| c.from), Some(noise));
+}

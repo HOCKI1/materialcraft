@@ -32,7 +32,7 @@ pub(super) fn invoke(app: &mut MaterialCraftApp, ctx: &egui::Context, target: Ex
         }
         "ui.newGraph" | "ui.newFunctionGraph" => {
             let (kind, name) = if command == "ui.newFunctionGraph" { ("function", "Untitled_Function_Graph_1") } else { ("material", "Untitled_Graph_1") };
-            if app.run("file.new", json!({"folder": folder, "kind": kind, "name": name, "template": "empty"})).is_some() {
+            if app.run("file.new", json!({"folder": folder, "kind": kind, "name": name, "template": "pbr"})).is_some() {
                 app.ui.explorer.selected = Some(ExplorerTarget::Graph { document: target.document(), index: app.session.graph });
             }
         }
