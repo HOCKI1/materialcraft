@@ -174,16 +174,55 @@ grunge_map!(
     2.2,
     recipe!(6, 0.65, 0.05, 0.0, [1.0, 1.0], 0.4)
 );
-grunge_map!(
-    def_009,
-    cook_009,
-    "grunge_map_009",
-    "Grunge Map 009",
-    "Cracked dried mud flakes and crevice dirt.",
-    4.0,
-    2.5,
-    recipe!(3, 0.5, 0.10, 1.0, [1.0, 1.0], 0.1)
-);
+pub(crate) fn def_009() -> NodeDefinition {
+    node("grunge_map_009", "Grunge Map 009", CATEGORY)
+        .desc("Cracked dried mud flakes and crevice dirt.")
+        .float("contrast", "Contrast", 3.5, 0.0, 6.0)
+        .float("balance", "Balance", 0.5, 0.0, 1.0)
+        .float("scale", "Scale", 4.0, 1.0, 32.0)
+        .float("disorder", "Disorder", 0.0, 0.0, 1.0)
+        .boolean("invert", "Invert", false)
+        .int("seed", "Random Seed", 1234, 0, 100000)
+        .gray_out()
+        .cook(cook_009)
+}
+
+/// Mostly white, with a few large dark patches whose edges are eaten into grain, fine dust over the
+/// whole field and smeared horizontal streaks inside the dark areas
+fn cook_009(ctx: &CookContext<'_>) -> CookResult {
+    let contrast = ctx.f("contrast").max(0.0);
+    let balance = ctx.f("balance").clamp(0.0, 1.0);
+    let scale = ctx.f("scale").clamp(1.0, 64.0);
+    let seed = (ctx.i("seed").max(0) as u32).wrapping_add((ctx.f("disorder").clamp(0.0, 1.0) * 1000.0) as u32);
+    let invert = ctx.b("invert");
+
+    Ok(vec![Image::generate_uv(ctx.w, ctx.h, Kind::Gray, |u, v| {
+        let wu = u + 0.12 * (sample_perlin_fbm(u, v, scale, 2, 0.5, 2.0, seed.wrapping_add(5)) - 0.5);
+        let wv = v + 0.12 * (sample_perlin_fbm(u, v, scale, 2, 0.5, 2.0, seed.wrapping_add(6)) - 0.5);
+
+        // A few big patches
+        let big = sample_perlin_fbm(wu, wv, (scale * 0.5).max(1.0), 3, 0.5, 2.0, seed) - 0.5;
+        // Grain that roughens every edge
+        let grit = sample_perlin_fbm(u, v, scale * 6.0, 5, 0.7, 2.0, seed.wrapping_add(11)) - 0.5;
+        // Streaks smeared along u: whole-number v stretch keeps the tile
+        let streak = sample_perlin_fbm(u, v * 6.0, scale * 1.5, 4, 0.6, 2.0, seed.wrapping_add(21)) - 0.5;
+        // Dust stays fine whatever the scale, smeared a little along u so it never forms round clots
+        let dust = sample_perlin_fbm(u, v * 3.0, (scale * 8.0).max(48.0), 3, 0.6, 2.0, seed.wrapping_add(31)) - 0.5;
+
+        // Near and inside the patches the grain and streaks bite hardest
+        let dark = (0.5 - big * 3.0).clamp(0.0, 1.0);
+        let mut s = big + 0.07 + grit * (0.3 + 0.45 * dark) + streak * 0.5 * dark;
+        // Black cores: connected, streaky and grainy, not separate blobs
+        let core = ((-big - 0.04 + grit * 0.15 + streak * 0.06) / 0.07).clamp(0.0, 1.0);
+        s -= core * (0.14 + 0.48 * (streak * 1.2 + grit * 0.7 + 0.5).clamp(0.0, 1.0));
+        s -= (dust - 0.1).max(0.0) * 1.0;
+
+        let value = tone(s, balance, contrast);
+        let value = if invert { 1.0 - value } else { value };
+        [value, value, value, 1.0]
+    })])
+}
+
 grunge_map!(
     def_010,
     cook_010,
