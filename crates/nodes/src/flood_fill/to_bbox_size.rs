@@ -4,37 +4,29 @@ use craft_texture::{Image, Kind};
 
 pub(crate) fn definition() -> NodeDefinition {
     node("flood_fill_to_bbox_size", "Flood Fill to BBox Size", CATEGORY)
-        .desc("Outputs bounding box dimensions, aspect ratio, or area of flood-filled islands.")
-        .color_in("input", "Flood Fill Data")
-        .choice("mode", "Mode", &["Area", "Width", "Height", "Aspect Ratio"], 0)
+        .desc("Outputs the bounding box size of each flood-filled island, relative to the canvas.")
+        .color_in("input", "Flood Fill")
+        .choice("output_mode", "Output", &["max(X,Y)", "X", "Y"], 0)
         .gray_out()
         .cook(cook)
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let input = context.any_or(0, Kind::Color, [0.0; 4]);
-    let mode = context.i("mode");
-    let tiling = context.tiling_axes();
+    let mode = context.i("output_mode");
+    let (w, h) = (context.w, context.h);
 
-    Ok(vec![Image::generate_uv(context.w, context.h, Kind::Gray, |u, v| {
-        let sample = input.sample_axes(u, v, tiling);
-        let cu = sample[0];
-        let cv = sample[1];
-        let bw = sample[2];
-        let bh = sample[3];
-
-        if bw == 0.0 && bh == 0.0 && cu == 0.0 && cv == 0.0 {
-            return [0.0, 0.0, 0.0, 0.0];
+    Ok(vec![Image::generate(w, h, Kind::Gray, |x, y| {
+        let sample = super::texel(&input, x, y, w, h);
+        let (bw, bh) = (sample[2], sample[3]);
+        if bw == 0.0 && bh == 0.0 {
+            return [0.0, 0.0, 0.0, 1.0];
         }
-
         let val = match mode {
-            0 => bw * bh,
             1 => bw,
             2 => bh,
-            3 => bw / bh.max(1e-4) * 0.5,
-            _ => bw * bh,
+            _ => bw.max(bh),
         };
-
-        [val.clamp(0.0, 1.0), 0.0, 0.0, 0.0]
+        [val.clamp(0.0, 1.0), 0.0, 0.0, 1.0]
     })])
 }

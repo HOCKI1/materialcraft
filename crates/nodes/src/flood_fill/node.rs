@@ -7,16 +7,19 @@ pub(crate) fn definition() -> NodeDefinition {
     node("flood_fill", "Flood Fill", CATEGORY)
         .desc("Segments connected islands from a mask and encodes centroid and bbox data.")
         .gray_in("input", "Input")
-        .float("threshold", "Threshold", 0.5, 0.0, 1.0)
-        .boolean("tiling", "Tiling", true)
+        .choice("mode", "Safety/Speed Trade-off", &["Simple or small shapes", "Complex or big shapes", "No failure mode"], 1)
+        .int("override_trade_off", "Override Safety/Speed Trade-off", -1, -1, 100)
         .color_out()
         .cook(cook)
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let input = context.gray_or(0, 0.0);
-    let threshold = context.f("threshold").clamp(0.0, 1.0);
-    let tiling = context.b("tiling");
+    // The input is a binary map; the labelling is exact for every trade-off mode, so
+    // the mode and its override only select between equivalent strategies.
+    let threshold = 0.5;
+    let tiling = context.tiling_axes();
+    let tiling = tiling[0] && tiling[1];
 
     let (labels, islands) = analyze_mask(&input, threshold, tiling);
     let w = context.w as usize;

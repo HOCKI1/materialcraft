@@ -1,4 +1,5 @@
 use super::CATEGORY;
+use super::common::{self, CommonBlock};
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 use std::f32::consts::FRAC_1_SQRT_2;
@@ -7,13 +8,11 @@ pub(crate) fn definition() -> NodeDefinition {
     node("perlin_noise", "Perlin Noise", CATEGORY)
         .desc("Procedural Perlin gradient noise with octave fractal sum and tiling support.")
         .generator()
-        .float("scale", "Scale", 16.0, 1.0, 64.0)
-        .int("octaves", "Octaves", 6, 1, 10)
-        .float("persistence", "Persistence", 0.5, 0.0, 1.0)
-        .float("lacunarity", "Lacunarity", 2.0, 1.0, 4.0)
-        .float("disorder", "Disorder", 0.0, 0.0, 100.0)
+        .int("scale", "Scale", 16, 1, 64)
+        .common(common::FULL)
+        .int("seed", "Random Seed", 0, 0, 100000)
         .gray_out()
-        .cook(cook)
+        .cook(|ctx| common::apply(ctx, cook))
 }
 
 const GRADIENTS: [[f32; 2]; 8] = [
@@ -93,15 +92,10 @@ pub(crate) fn sample_perlin_fbm(u: f32, v: f32, base_scale: f32, octaves: usize,
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let base_scale = context.f("scale").clamp(1.0, 64.0);
-    let octaves = context.i("octaves").clamp(1, 10) as usize;
-    let persistence = context.f("persistence").clamp(0.0, 1.0);
-    let lacunarity = context.f("lacunarity").clamp(1.0, 4.0);
-    let disorder = context.f("disorder");
-
-    let seed = ((disorder * 1000.0).round() as i64).rem_euclid(u32::MAX as i64) as u32;
+    let seed = context.i("seed").max(0) as u32;
 
     Ok(vec![Image::generate_uv(context.w, context.h, Kind::Gray, |u, v| {
-        let normalized = sample_perlin_fbm(u, v, base_scale, octaves, persistence, lacunarity, seed);
+        let normalized = sample_perlin_fbm(u, v, base_scale, 1, 0.5, 2.0, seed);
         [normalized.clamp(0.0, 1.0), 0.0, 0.0, 0.0]
     })])
 }

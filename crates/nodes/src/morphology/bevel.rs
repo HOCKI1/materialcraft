@@ -3,7 +3,6 @@ use crate::{CookContext, CookResult, NodeDefinition, PortKind, node, ops};
 use craft_texture::{Image, Kind, Limits};
 use rayon::prelude::*;
 
-pub const CURVE_TYPES: &[&str] = &["Linear", "Smooth", "Round (Convex)", "Concave"];
 pub const CORNER_TYPES: &[&str] = &["Round", "Angular"];
 
 pub(crate) fn definition() -> NodeDefinition {
@@ -11,11 +10,14 @@ pub(crate) fn definition() -> NodeDefinition {
         .desc("Creates a beveled edge profile inwards from the boundaries of a mask or height shape, outputting both beveled height and normal map.")
         .gray_in("input", "Input")
         .primary_input("input")
-        .float("distance", "Distance", 4.0, 0.0, 64.0)
+        .gray_in("curve", "Custom Curve")
+        .float("distance", "Distance", 0.1, -1.0, 1.0)
         .choice("corner_type", "Corner Type", CORNER_TYPES, 0)
-        .choice("curve_type", "Curve Type", CURVE_TYPES, 0)
-        .float("smoothing", "Smoothing", 0.0, 0.0, 16.0)
-        .boolean("invert", "Invert", false)
+        .float("smoothing", "Smoothing", 0.0, 0.0, 5.0)
+        .boolean("non_uniform_blur", "Use Non-Uniform Blur", false)
+        .boolean("use_custom_curve", "Use Custom Curve", false)
+        .float("normal_intensity", "Normal Intensity", 10.0, 0.0, 50.0)
+        .choice("normal_format", "Normal Format", &["DirectX", "OpenGL"], 1)
         .output("output", "Height", PortKind::Gray)
         .output("normal", "Normal", PortKind::Color)
         .cook(cook)
@@ -26,32 +28,42 @@ fn cook(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
     let tile = context.tile;
 
-    let dist_param = context.f("distance");
-    let smoothing_param = context.f("smoothing");
+    let dist_param = context.f("distance").clamp(-1.0, 1.0);
+    let smoothing_param = context.f("smoothing").clamp(0.0, 5.0);
     let corner_type = context.i("corner_type");
-    let curve_type = context.i("curve_type");
-    let invert = context.b("invert");
+    // A negative distance bevels outwards, from the background side of the shape.
+    let invert = dist_param < 0.0;
+    let non_uniform = context.b("non_uniform_blur");
+    let curve = if context.b("use_custom_curve") { context.sized(1) } else { None };
+    let normal_intensity = context.f("normal_intensity").clamp(0.0, 50.0);
+    let directx = context.i("normal_format") == 0;
 
-    let scale = (w as f32) / 256.0;
-    let dist_pixels = (dist_param * scale).max(0.0);
-    let smoothing_pixels = (smoothing_param * scale).max(0.0);
+    let scale = (w.min(h) as f32) / 256.0;
+    let dist_pixels = dist_param.abs() * 64.0 * scale;
+    let smoothing_pixels = smoothing_param * 2.0 * scale;
+    let to_normal = |height: &Image| crate::atomic::height_to_normal(height, normal_intensity, directx, tile, false);
+    let smooth = |height: Image| -> Image {
+        if smoothing_pixels <= 0.05 {
+            return height;
+        }
+        let blurred = ops::gaussian(&height, smoothing_pixels, tile);
+        if !non_uniform {
+            return blurred;
+        }
+        // Non-uniform: smooth only the sloped band, leaving flat plateaus and the background alone.
+        Image::generate(w, h, Kind::Gray, |x, y| {
+            let v = height.get_gray(x as i64, y as i64, tile);
+            let slope = (4.0 * v * (1.0 - v)).clamp(0.0, 1.0);
+            [v + (blurred.get_gray(x as i64, y as i64, tile) - v) * slope, 0.0, 0.0, 1.0]
+        })
+    };
 
     let src_data = input.data();
     let total_pixels = (w as usize) * (h as usize);
 
     if dist_pixels <= 1e-4 {
-        let mut out = if invert {
-            Image::generate(w, h, Kind::Gray, |x, y| {
-                let v = input.get_gray(x as i64, y as i64, tile);
-                [1.0 - v, 0.0, 0.0, 1.0]
-            })
-        } else {
-            input
-        };
-        if smoothing_pixels > 0.05 {
-            out = ops::gaussian(&out, smoothing_pixels, tile);
-        }
-        let normal = crate::atomic::height_to_normal(&out, 1.0, false, tile, false);
+        let out = smooth(input);
+        let normal = to_normal(&out);
         return Ok(vec![out, normal]);
     }
 
@@ -100,18 +112,12 @@ fn cook(context: &CookContext<'_>) -> CookResult {
 
             let t = (d * inv_dist).clamp(0.0, 1.0);
 
-            let profile = match curve_type {
-                // Smooth (cubic smoothstep)
-                1 => t * t * (3.0 - 2.0 * t),
-                // Round / Convex quarter-circle
-                2 => {
-                    let rem = 1.0 - t;
-                    (1.0 - rem * rem).max(0.0).sqrt()
+            let profile = match &curve {
+                Some(c) => {
+                    let cx = (t * (c.width().saturating_sub(1)) as f32).round() as i64;
+                    c.get_gray(cx, i64::from(c.height() / 2), false)
                 }
-                // Concave quarter-circle
-                3 => 1.0 - (1.0 - t * t).max(0.0).sqrt(),
-                // Linear
-                _ => t,
+                None => t,
             };
 
             let height_scale = if invert { 1.0 - m_val } else { m_val };
@@ -121,11 +127,9 @@ fn cook(context: &CookContext<'_>) -> CookResult {
 
     let mut height_result = Image::from_data(w, h, Kind::Gray, out_data, &Limits::default()).unwrap_or_else(|_| input.clone());
 
-    if smoothing_pixels > 0.05 {
-        height_result = ops::gaussian(&height_result, smoothing_pixels, tile);
-    }
+    height_result = smooth(height_result);
 
-    let normal_result = crate::atomic::height_to_normal(&height_result, 1.0, false, tile, false);
+    let normal_result = to_normal(&height_result);
 
     Ok(vec![height_result, normal_result])
 }

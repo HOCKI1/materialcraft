@@ -18,46 +18,64 @@ pub(crate) fn definition_rtao() -> NodeDefinition {
 
 pub(crate) fn definition_cross_section() -> NodeDefinition {
     node("cross_section", "Cross Section", CATEGORY)
-        .desc("Slices a height field along an arbitrary plane or axis to visualize profile cross-section curves.")
-        .gray_in("height", "Height Map")
+        .desc("Draws the profile of a horizontal or vertical slice through a height map as a plot.")
+        .gray_in("height", "Input")
         .primary_input("height")
-        .float("slice_position", "Slice Position", 0.5, 0.0, 1.0)
-        .angle("angle", "Slice Angle", 0.0)
-        .float("thickness", "Line Thickness", 0.02, 0.001, 0.2)
+        .choice("section_axis", "Section Axis", &["Horizontal", "Vertical"], 0)
+        .float("section_coordinate", "Cross Section Coordinate", 0.5, 0.0, 1.0)
+        .boolean("show_helper", "Show Helper", false)
+        .float("helper_scale", "Helper Scale", 0.25, 0.0, 1.0)
+        .float2("helper_position", "Helper Position", [1.0, 0.0], 0.0, 1.0)
+        .float("height_scale", "Height Scale", 1.0, 0.0, 16.0)
+        .float("height_offset", "Height Offset", 0.0, -1.0, 1.0)
+        .choice("drawing_style", "Drawing Style", &["Solid", "Line", "Gradient", "Gradient Mirrored"], 0)
+        .boolean("invert_gradient", "Invert Gradient", false)
+        .boolean("smooth", "Smooth", true)
+        .int("segment_amount", "Segment Amount", 16, 2, 256)
+        .float("line_thickness", "Line Thickness", 0.2, 0.0, 1.0)
+        .choice("line_style", "Line Style", &["Smooth", "Solid"], 0)
+        .float("line_smoothness", "Line Smoothness", 0.5, 0.0, 1.0)
+        .float("color", "Color", 1.0, 0.0, 1.0)
+        .float("background_color", "Background Color", 0.0, 0.0, 1.0)
         .gray_out()
         .cook(cook_cross_section)
 }
 
 pub(crate) fn definition_curvature_smooth() -> NodeDefinition {
     node("curvature_smooth", "Curvature Smooth", CATEGORY)
-        .desc("Multi-scale Gaussian filtered surface curvature highlighting broad macroscopic contours.")
-        .any_in("input", "Normal or Height")
-        .primary_input("input")
+        .desc("Smooth curvature from a normal map, with separate convexity and concavity outputs.")
+        .color_in("normal", "Normal")
+        .primary_input("normal")
+        .choice("normal_format", "Normal Format", &["DirectX", "OpenGL"], 1)
         .float("intensity", "Intensity", 1.0, 0.0, 10.0)
-        .float("radius", "Blur Radius", 4.0, 1.0, 32.0)
-        .gray_out()
+        .named_gray_out("curvature", "Curvature")
+        .named_gray_out("convexity", "Convexity")
+        .named_gray_out("concavity", "Concavity")
         .cook(cook_curvature_smooth)
 }
 
 pub(crate) fn definition_curvature_sobel() -> NodeDefinition {
     node("curvature_sobel", "Curvature Sobel", CATEGORY)
-        .desc("High-precision Sobel kernel curvature operator for sharp edge and micro-crevice detection.")
-        .any_in("input", "Normal or Height")
-        .primary_input("input")
-        .float("intensity", "Intensity", 1.0, 0.0, 10.0)
+        .desc("Pixel-thin curvature lines from a normal map using a Sobel kernel: bright on convex, dark on concave areas.")
+        .color_in("normal", "Normal")
+        .primary_input("normal")
+        .float("intensity", "Intensity", 0.5, 0.0, 1.0)
+        .choice("normal_type", "Normal Type", &["DirectX", "OpenGL"], 1)
         .gray_out()
         .cook(cook_curvature_sobel)
 }
 
 pub(crate) fn definition_emboss_with_gloss() -> NodeDefinition {
     node("emboss_with_gloss", "Emboss With Gloss", CATEGORY)
-        .desc("Directional emboss relief lighting with specular Blinn-Phong gloss highlight.")
-        .gray_in("input", "Height / Mask")
-        .primary_input("input")
-        .angle("light_angle", "Light Angle", 0.125)
-        .float("height", "Relief Height", 1.0, 0.0, 5.0)
-        .float("glossiness", "Glossiness", 32.0, 1.0, 128.0)
-        .float("specular", "Specular Intensity", 0.5, 0.0, 2.0)
+        .desc("Lights a colour image from a height map with a directional emboss: highlights, shadows and a glossy sheen.")
+        .color_in("color", "Color")
+        .primary_input("color")
+        .gray_in("height", "Height")
+        .color("highlight_color", "Highlight Color", [1.0, 1.0, 1.0, 1.0])
+        .color("shadow_color", "Shadow Color", [0.0, 0.0, 0.0, 1.0])
+        .float("gloss", "Gloss", 0.25, 0.0, 0.5)
+        .float("intensity", "Intensity", 2.0, 0.0, 10.0)
+        .float("light_angle", "Light Angle", 0.125, 0.0, 1.0)
         .color_out()
         .cook(cook_emboss_with_gloss)
 }
@@ -126,117 +144,172 @@ fn cook_rtao(context: &CookContext<'_>) -> CookResult {
 fn cook_cross_section(context: &CookContext<'_>) -> CookResult {
     let height = context.any_or(0, Kind::Gray, [0.0; 4]);
     let (w, h) = (context.w, context.h);
-    let slice_pos = context.f("slice_position").clamp(0.0, 1.0);
-    let angle = context.f("angle") * std::f32::consts::PI;
-    let thickness = context.f("thickness").clamp(0.001, 0.5);
+    let vertical = context.i("section_axis") == 1;
+    let coord = context.f("section_coordinate").clamp(0.0, 1.0);
+    let show_helper = context.b("show_helper");
+    let helper_scale = context.f("helper_scale").clamp(0.0, 1.0);
+    let helper_pos = context.v2("helper_position");
+    let scale = context.f("height_scale");
+    let offset = context.f("height_offset");
+    let style = context.i("drawing_style");
+    let invert_gradient = context.b("invert_gradient");
+    let smooth = context.b("smooth");
+    let segments = context.i("segment_amount").clamp(2, 256) as usize;
+    let thickness = context.f("line_thickness").clamp(0.0, 1.0) * 0.05;
+    let soft_line = context.i("line_style") == 0;
+    let line_smooth = context.f("line_smoothness").clamp(0.0, 1.0);
+    let color = context.f("color");
+    let bg = context.f("background_color");
     let tile = context.tile;
 
-    let cos_a = angle.cos();
-    let sin_a = angle.sin();
+    // Profile sampled at `s` along the slice, as a plot height in 0..1 canvas units (0 = top).
+    let raw = |s: f32| {
+        let (u, v) = if vertical { (coord, s) } else { (s, coord) };
+        height.sample_axes(u, v, [tile, tile])[0]
+    };
+    let profile = |s: f32| {
+        let hv = if smooth {
+            raw(s)
+        } else {
+            let f = s.clamp(0.0, 1.0) * segments as f32;
+            let i = f.floor().min(segments as f32 - 1.0);
+            let t = f - i;
+            raw(i / segments as f32) * (1.0 - t) + raw((i + 1.0) / segments as f32) * t
+        };
+        1.0 - (hv * scale + offset)
+    };
+
+    let (rx0, ry0) = (helper_pos[0] * (1.0 - helper_scale), helper_pos[1] * (1.0 - helper_scale));
 
     Ok(vec![Image::gray(w, h, |x, y| {
         let u = (x as f32 + 0.5) / w as f32;
         let v = (y as f32 + 0.5) / h as f32;
-        // Compute distance from slice plane
-        let d = (u - 0.5) * cos_a + (v - 0.5) * sin_a + 0.5 - slice_pos;
-        if d.abs() <= thickness {
-            let sample_h = height.sample_axes(u, v, [tile, tile])[0];
-            1.0 - (d.abs() / thickness) * (1.0 - sample_h)
-        } else {
-            0.0
+
+        if show_helper && helper_scale > 0.0 && (rx0..rx0 + helper_scale).contains(&u) && (ry0..ry0 + helper_scale).contains(&v) {
+            let (lu, lv) = ((u - rx0) / helper_scale, (v - ry0) / helper_scale);
+            let on_line = if vertical { (lu - coord).abs() < 1.0 / (w as f32 * helper_scale) } else { (lv - coord).abs() < 1.0 / (h as f32 * helper_scale) };
+            return if on_line { 1.0 - color.clamp(0.0, 1.0).min(0.5) } else { height.sample_axes(lu, lv, [tile, tile])[0] };
+        }
+
+        let py = profile(u);
+        match style {
+            1 => {
+                // Distance to the curve measured perpendicular to its local slope.
+                let slope = (profile(u + 0.5 / w as f32) - profile(u - 0.5 / w as f32)) * w as f32;
+                let d = (v - py).abs() / (1.0 + slope * slope).sqrt();
+                let half = thickness.max(0.5 / h as f32);
+                let a = if soft_line {
+                    1.0 - ((d - half * (1.0 - line_smooth)) / (half * line_smooth).max(1e-6)).clamp(0.0, 1.0)
+                } else {
+                    (d <= half) as u8 as f32
+                };
+                bg + (color - bg) * a
+            }
+            2 | 3 => {
+                let below = v >= py;
+                if style == 2 && !below {
+                    return bg;
+                }
+                let span = if style == 2 { (1.0 - py).max(1e-4) } else { py.max(1.0 - py).max(1e-4) };
+                let mut t = ((v - py).abs() / span).clamp(0.0, 1.0);
+                if invert_gradient {
+                    t = 1.0 - t;
+                }
+                bg + (color - bg) * (1.0 - t)
+            }
+            _ => {
+                if v >= py {
+                    color
+                } else {
+                    bg
+                }
+            }
         }
     })])
 }
 
+fn decode_normal(c: [f32; 4], directx: bool) -> (f32, f32) {
+    let nx = c[0] * 2.0 - 1.0;
+    let ny = c[1] * 2.0 - 1.0;
+    (nx, if directx { -ny } else { ny })
+}
+
+/// Divergence of the normal field (positive on convex areas) with central differences `step` apart.
+fn normal_divergence(normal: &Image, x: i64, y: i64, tile: bool, directx: bool, step: i64) -> f32 {
+    let (rx, _) = decode_normal(normal.get(x + step, y, tile), directx);
+    let (lx, _) = decode_normal(normal.get(x - step, y, tile), directx);
+    let (_, dy) = decode_normal(normal.get(x, y + step, tile), directx);
+    let (_, uy) = decode_normal(normal.get(x, y - step, tile), directx);
+    ((rx - lx) - (dy - uy)) / (2.0 * step as f32)
+}
+
 fn cook_curvature_smooth(context: &CookContext<'_>) -> CookResult {
-    let input = context.any_or(0, Kind::Gray, [0.0; 4]);
+    let normal = context.any_or(0, Kind::Color, [0.5, 0.5, 1.0, 1.0]);
     let (w, h) = (context.w, context.h);
     let intensity = context.f("intensity").max(0.0);
-    let radius = context.f("radius").clamp(1.0, 64.0) as i64;
+    let directx = context.i("normal_format") == 0;
     let tile = context.tile;
+    let step = ((w.min(h) as f32 / 256.0).round() as i64).max(1) * 2;
 
-    Ok(vec![Image::gray(w, h, |x, y| {
-        let (x, y) = (x as i64, y as i64);
-        let center = input.get_gray(x, y, tile);
-        let r = input.get_gray(x + radius, y, tile);
-        let l = input.get_gray(x - radius, y, tile);
-        let d = input.get_gray(x, y + radius, tile);
-        let u = input.get_gray(x, y - radius, tile);
-
-        let laplacian = (r + l + d + u - 4.0 * center) / (radius as f32);
-        (0.5 + laplacian * intensity * 2.0).clamp(0.0, 1.0)
-    })])
+    let curvature = Image::generate(w, h, Kind::Gray, |x, y| {
+        let c = normal_divergence(&normal, i64::from(x), i64::from(y), tile, directx, step);
+        [(0.5 + c * intensity * 2.0).clamp(0.0, 1.0), 0.0, 0.0, 1.0]
+    });
+    let convexity =
+        Image::generate(w, h, Kind::Gray, |x, y| [((curvature.get_gray(i64::from(x), i64::from(y), tile) - 0.5) * 2.0).clamp(0.0, 1.0), 0.0, 0.0, 1.0]);
+    let concavity =
+        Image::generate(w, h, Kind::Gray, |x, y| [((0.5 - curvature.get_gray(i64::from(x), i64::from(y), tile)) * 2.0).clamp(0.0, 1.0), 0.0, 0.0, 1.0]);
+    Ok(vec![curvature, convexity, concavity])
 }
 
 fn cook_curvature_sobel(context: &CookContext<'_>) -> CookResult {
-    let input = context.any_or(0, Kind::Gray, [0.0; 4]);
+    let normal = context.any_or(0, Kind::Color, [0.5, 0.5, 1.0, 1.0]);
     let (w, h) = (context.w, context.h);
-    let intensity = context.f("intensity").max(0.0);
+    let intensity = context.f("intensity").clamp(0.0, 1.0);
+    let directx = context.i("normal_type") == 0;
     let tile = context.tile;
 
     Ok(vec![Image::gray(w, h, |x, y| {
-        let (x, y) = (x as i64, y as i64);
-        // Sobel filter
-        let tl = input.get_gray(x - 1, y - 1, tile);
-        let tc = input.get_gray(x, y - 1, tile);
-        let tr = input.get_gray(x + 1, y - 1, tile);
-        let ml = input.get_gray(x - 1, y, tile);
-        let mr = input.get_gray(x + 1, y, tile);
-        let bl = input.get_gray(x - 1, y + 1, tile);
-        let bc = input.get_gray(x, y + 1, tile);
-        let br = input.get_gray(x + 1, y + 1, tile);
-
-        let dx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl);
-        let dy = (bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr);
-        let grad = (dx * dx + dy * dy).sqrt();
-
-        (grad * intensity * 2.0).clamp(0.0, 1.0)
+        let (x, y) = (i64::from(x), i64::from(y));
+        let n = |dx: i64, dy: i64| decode_normal(normal.get(x + dx, y + dy, tile), directx);
+        // Sobel derivative of nx along x and of ny along y.
+        let gx = (n(1, -1).0 + 2.0 * n(1, 0).0 + n(1, 1).0) - (n(-1, -1).0 + 2.0 * n(-1, 0).0 + n(-1, 1).0);
+        let gy = (n(-1, 1).1 + 2.0 * n(0, 1).1 + n(1, 1).1) - (n(-1, -1).1 + 2.0 * n(0, -1).1 + n(1, -1).1);
+        let c = (gx - gy) / 8.0;
+        (0.5 + c * intensity * 20.0).clamp(0.0, 1.0)
     })])
 }
 
 fn cook_emboss_with_gloss(context: &CookContext<'_>) -> CookResult {
-    let input = context.any_or(0, Kind::Gray, [0.0; 4]);
+    let color = context.any_or(0, Kind::Color, [0.5, 0.5, 0.5, 1.0]);
+    let height = context.gray_or(1, 0.5);
     let (w, h) = (context.w, context.h);
-    let angle = context.f("light_angle") * std::f32::consts::PI * 2.0;
-    let height = context.f("height").max(0.0);
-    let gloss = context.f("glossiness").clamp(1.0, 256.0);
-    let spec = context.f("specular").max(0.0);
+    let angle = context.f("light_angle") * std::f32::consts::TAU;
+    let intensity = context.f("intensity").max(0.0);
+    let gloss = context.f("gloss").clamp(0.0, 0.5);
+    let highlight = context.v4("highlight_color");
+    let shadow = context.v4("shadow_color");
     let tile = context.tile;
-
-    let lx = angle.cos();
-    let ly = angle.sin();
-    let lz = 0.5f32;
-    let l_len = (lx * lx + ly * ly + lz * lz).sqrt();
-    let (lx, ly, lz) = (lx / l_len, ly / l_len, lz / l_len);
+    // A larger gloss widens the highlight; a small one makes it a tight sheen.
+    let sharpness = 1.0 + (0.5 - gloss) * 8.0;
+    let (lx, ly) = (angle.cos(), -angle.sin());
 
     Ok(vec![Image::generate(w, h, Kind::Color, |x, y| {
-        let (x, y) = (x as i64, y as i64);
-        let r = input.get_gray(x + 1, y, tile);
-        let l = input.get_gray(x - 1, y, tile);
-        let d = input.get_gray(x, y + 1, tile);
-        let u = input.get_gray(x, y - 1, tile);
-
-        let nx = -(r - l) * height * 0.5;
-        let ny = -(d - u) * height * 0.5;
-        let nz = 1.0f32;
-        let n_len = (nx * nx + ny * ny + nz * nz).sqrt();
-        let (nx, ny, nz) = (nx / n_len, ny / n_len, nz / n_len);
-
-        let diff = (nx * lx + ny * ly + nz * lz).max(0.0);
-
-        // Halfway vector for specular
-        let vx = 0.0;
-        let vy = 0.0;
-        let vz = 1.0;
-        let hx = lx + vx;
-        let hy = ly + vy;
-        let hz = lz + vz;
-        let h_len = (hx * hx + hy * hy + hz * hz).sqrt();
-        let (hx, hy, hz) = (hx / h_len, hy / h_len, hz / h_len);
-        let spec_val = (nx * hx + ny * hy + nz * hz).max(0.0).powf(gloss) * spec;
-
-        let col = (diff + spec_val).clamp(0.0, 1.0);
-        [col, col, col, 1.0]
+        let (xi, yi) = (i64::from(x), i64::from(y));
+        let dx = height.get_gray(xi + 1, yi, tile) - height.get_gray(xi - 1, yi, tile);
+        let dy = height.get_gray(xi, yi + 1, tile) - height.get_gray(xi, yi - 1, tile);
+        // Slope facing the light brightens, slope facing away darkens.
+        let lit = (dx * lx + dy * ly) * intensity * 8.0;
+        let hl = lit.clamp(0.0, 1.0).powf(1.0 / sharpness);
+        let sh = (-lit).clamp(0.0, 1.0);
+        let base = color.get(xi, yi, tile);
+        let mut out = [0.0f32; 4];
+        for c in 0..3 {
+            let lit_c = base[c] + (highlight[c] - base[c]) * hl * highlight[3];
+            out[c] = lit_c + (shadow[c] - lit_c) * sh * shadow[3];
+        }
+        out[3] = base[3];
+        out
     })])
 }
 

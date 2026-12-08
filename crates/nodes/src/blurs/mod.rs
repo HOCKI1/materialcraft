@@ -1,5 +1,7 @@
 pub(crate) mod anisotropic_blur;
 pub(crate) mod blur_hq;
+pub(crate) mod median_filter;
+pub(crate) mod mlv;
 pub(crate) mod non_uniform_blur;
 pub(crate) mod radial_blur;
 pub(crate) mod slope_blur;
@@ -19,5 +21,9 @@ pub(crate) fn defs() -> Vec<crate::NodeDefinition> {
         radial_blur::definition(),
         anisotropic_blur::definition(),
         blur_hq::definition(),
+        median_filter::color_definition(),
+        median_filter::grayscale_definition(),
+        mlv::color_definition(),
+        mlv::grayscale_definition(),
     ]
 }

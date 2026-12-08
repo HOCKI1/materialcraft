@@ -3,7 +3,7 @@ use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 use std::f32::consts::PI;
 
-pub const PATTERN_OPTIONS: &[&str] = &["Image Input", "Square", "Disc", "Paraboloid", "Bell", "Pyramid", "Brick", "Waves"];
+pub const PATTERN_OPTIONS: &[&str] = super::shape_library::PATTERNS;
 
 pub(crate) fn definition() -> NodeDefinition {
     node("tile_generator", "Tile Generator", CATEGORY)
@@ -14,6 +14,7 @@ pub(crate) fn definition() -> NodeDefinition {
         .int("x_amount", "X Amount", 4, 1, 64)
         .int("y_amount", "Y Amount", 4, 1, 64)
         .choice("pattern", "Pattern", PATTERN_OPTIONS, 1)
+        .float("pattern_specific", "Pattern Specific", 0.0, 0.0, 1.0)
         .float("size_x", "Size X", 1.0, 0.0, 2.0)
         .float("size_y", "Size Y", 1.0, 0.0, 2.0)
         .float("scale", "Scale", 1.0, 0.0, 2.0)
@@ -36,6 +37,7 @@ fn cook(context: &CookContext<'_>) -> CookResult {
     let x_amount = context.i("x_amount").clamp(1, 64) as usize;
     let y_amount = context.i("y_amount").clamp(1, 64) as usize;
     let pattern_choice = context.i("pattern");
+    let pattern_specific = context.f("pattern_specific").clamp(0.0, 1.0);
     let size_x = context.f("size_x").clamp(0.0, 2.0);
     let size_y = context.f("size_y").clamp(0.0, 2.0);
     let global_scale = context.f("scale").clamp(0.0, 2.0);
@@ -150,47 +152,12 @@ fn cook(context: &CookContext<'_>) -> CookResult {
                             }
                         }
                     }
-                } else if tx.abs() <= 0.5 && ty.abs() <= 0.5 {
-                    let shape_cov = match pattern_choice {
-                        // Disc
-                        2 => {
-                            let r = (tx * tx + ty * ty).sqrt();
-                            r <= 0.5
-                        }
-                        _ => true,
-                    };
-
-                    if shape_cov {
-                        hit = true;
-                        let shape_val = match pattern_choice {
-                            // Disc
-                            2 => 1.0,
-                            // Paraboloid
-                            3 => (1.0 - 4.0 * (tx * tx + ty * ty)).max(0.0),
-                            // Bell
-                            4 => {
-                                let r2 = 4.0 * (tx * tx + ty * ty);
-                                (-r2 * 2.0).exp()
-                            }
-                            // Pyramid
-                            5 => (1.0 - 2.0 * tx.abs().max(ty.abs())).max(0.0),
-                            // Brick
-                            6 => {
-                                let bx = (0.5 - tx.abs()) * 10.0;
-                                let by = (0.5 - ty.abs()) * 10.0;
-                                bx.min(by).clamp(0.0, 1.0)
-                            }
-                            // Waves
-                            7 => (tx * PI * 2.0).sin() * 0.5 + 0.5,
-                            // Square (default)
-                            _ => 1.0,
-                        };
-
-                        let val = (shape_val * lum).clamp(0.0, 1.0);
-                        if val > best_val {
-                            best_val = val;
-                            best_pixel = [val, val, val, 1.0];
-                        }
+                } else if let Some(shape_val) = super::shape_library::eval(pattern_choice, tx, ty, pattern_specific) {
+                    hit = true;
+                    let val = (shape_val * lum).clamp(0.0, 1.0);
+                    if val > best_val {
+                        best_val = val;
+                        best_pixel = [val, val, val, 1.0];
                     }
                 }
             }

@@ -9,10 +9,12 @@ pub(crate) fn grayscale_definition() -> NodeDefinition {
         .gray_in("input", "Input")
         .primary_input("input")
         .gray_in("blur_map", "Blur Map")
-        .float("intensity", "Intensity", 16.0, 0.0, 64.0)
-        .int("samples", "Samples", 16, 2, 32)
-        .float("anisotropy", "Anisotropy", 0.0, -1.0, 1.0)
-        .angle("angle", "Angle", 0.0)
+        .float("intensity", "Intensity", 10.0, 0.0, 50.0)
+        .int("samples", "Samples", 8, 1, 16)
+        .int("blades", "Blades", 5, 1, 9)
+        .float("anisotropy", "Anisotropy", 0.0, 0.0, 1.0)
+        .float("asymmetry", "Asymmetry", 0.0, 0.0, 1.0)
+        .float("angle", "Angle", 0.0, 0.0, 1.0)
         .gray_out()
         .cook(cook_grayscale)
 }
@@ -23,10 +25,12 @@ pub(crate) fn color_definition() -> NodeDefinition {
         .color_in("input", "Input")
         .primary_input("input")
         .gray_in("blur_map", "Blur Map")
-        .float("intensity", "Intensity", 16.0, 0.0, 64.0)
-        .int("samples", "Samples", 16, 2, 32)
-        .float("anisotropy", "Anisotropy", 0.0, -1.0, 1.0)
-        .angle("angle", "Angle", 0.0)
+        .float("intensity", "Intensity", 10.0, 0.0, 50.0)
+        .int("samples", "Samples", 8, 1, 16)
+        .int("blades", "Blades", 5, 1, 9)
+        .float("anisotropy", "Anisotropy", 0.0, 0.0, 1.0)
+        .float("asymmetry", "Asymmetry", 0.0, 0.0, 1.0)
+        .float("angle", "Angle", 0.0, 0.0, 1.0)
         .color_out()
         .cook(cook_color)
 }
@@ -43,10 +47,13 @@ fn cook_color(context: &CookContext<'_>) -> CookResult {
 
 fn cook_impl(context: &CookContext<'_>, input: &Image, kind: Kind) -> CookResult {
     let blur_map = context.sized(1);
-    let intensity = context.f("intensity").clamp(0.0, 64.0);
-    let num_samples = context.i("samples").clamp(2, 32) as usize;
-    let anisotropy = context.f("anisotropy").clamp(-1.0, 1.0);
-    let base_angle = context.f("angle") * PI;
+    let intensity = context.f("intensity").clamp(0.0, 50.0);
+    let rings = context.i("samples").clamp(1, 16) as usize;
+    let num_samples = rings * 8;
+    let blades = context.i("blades").clamp(1, 9);
+    let anisotropy = context.f("anisotropy").clamp(0.0, 1.0);
+    let asymmetry = context.f("asymmetry").clamp(0.0, 1.0);
+    let base_angle = context.f("angle") * PI * 2.0;
     let tiling = context.tiling_axes();
     let channels = kind.channels();
 
@@ -55,8 +62,8 @@ fn cook_impl(context: &CookContext<'_>, input: &Image, kind: Kind) -> CookResult
     let inv_res = inv_w.min(inv_h);
 
     // Anisotropic scale along primary and secondary axes
-    let scale_x = if anisotropy >= 0.0 { 1.0 } else { 1.0 + anisotropy };
-    let scale_y = if anisotropy >= 0.0 { 1.0 - anisotropy } else { 1.0 };
+    let scale_x = 1.0;
+    let scale_y = 1.0 - anisotropy;
 
     let cos_a = base_angle.cos();
     let sin_a = base_angle.sin();
@@ -77,8 +84,8 @@ fn cook_impl(context: &CookContext<'_>, input: &Image, kind: Kind) -> CookResult
 
         for s in 0..num_samples {
             let frac = (s as f32 + 0.5) / num_samples as f32;
-            let r = frac.sqrt() * radius;
             let theta = s as f32 * golden_angle;
+            let r = frac.sqrt() * radius * polygon_radius(theta, blades);
 
             let lx = theta.cos() * r * scale_x;
             let ly = theta.sin() * r * scale_y;
@@ -89,7 +96,9 @@ fn cook_impl(context: &CookContext<'_>, input: &Image, kind: Kind) -> CookResult
             let su = u + rx;
             let sv = v + ry;
 
-            let weight = (-2.0 * frac * frac).exp();
+            // Asymmetry shifts weight from the kernel centre towards one side of the bokeh.
+            let side = 1.0 + asymmetry * theta.cos().mul_add(1.0, 0.0);
+            let weight = (-2.0 * frac * frac).exp() * side;
             let sample = input.sample_axes(su, sv, tiling);
 
             for c in 0..channels {
@@ -108,4 +117,15 @@ fn cook_impl(context: &CookContext<'_>, input: &Image, kind: Kind) -> CookResult
         }
         out
     })])
+}
+
+/// Distance from the centre of a regular polygon with `blades` sides (a disc for fewer than 3) to its edge, per unit circumradius.
+fn polygon_radius(theta: f32, blades: i32) -> f32 {
+    if blades < 3 {
+        return 1.0;
+    }
+    let n = blades as f32;
+    let sector = 2.0 * PI / n;
+    let local = theta.rem_euclid(sector) - sector * 0.5;
+    (PI / n).cos() / local.cos()
 }

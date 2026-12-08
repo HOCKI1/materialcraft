@@ -28,17 +28,7 @@ fn cook(id: &str, param_overrides: &[(&str, Value)], size: u32) -> Vec<Image> {
 
 #[test]
 fn test_perlin_noise_bounds_and_tiling() {
-    let images = cook(
-        "perlin_noise",
-        &[
-            ("scale", Value::Float(8.0)),
-            ("octaves", Value::Int(4)),
-            ("persistence", Value::Float(0.5)),
-            ("lacunarity", Value::Float(2.0)),
-            ("disorder", Value::Float(42.0)),
-        ],
-        64,
-    );
+    let images = cook("perlin_noise", &[("scale", Value::Int(8)), ("disorder", Value::Float(0.4)), ("tile_offset", Value::Float2([0.25, 0.5]))], 64);
     assert_eq!(images.len(), 1);
     let img = &images[0];
     for y in 0..64 {
@@ -66,7 +56,7 @@ fn test_cells_modes() {
 
 #[test]
 fn test_white_noise() {
-    let images = cook("white_noise", &[("scale", Value::Int(1))], 32);
+    let images = cook("white_noise", &[("noise_distribution", Value::Enum(0))], 32);
     assert_eq!(images.len(), 1);
     let data = images[0].data();
     assert!(data.iter().all(|v| (0.0..=1.0).contains(v)));

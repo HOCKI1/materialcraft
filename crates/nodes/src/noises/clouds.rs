@@ -1,4 +1,5 @@
 use super::CATEGORY;
+use super::common::{self, CommonBlock};
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 
@@ -17,45 +18,37 @@ pub(crate) fn definition() -> NodeDefinition {
 pub(crate) fn definition_1() -> NodeDefinition {
     node("clouds_1", "Clouds 1", CATEGORY)
         .desc("Standard soft multi-octave Perlin cloud formation.")
-        .float("scale", "Scale", 4.0, 1.0, 32.0)
-        .int("octaves", "Octaves", 6, 1, 10)
-        .float("roughness", "Roughness", 0.5, 0.0, 1.0)
-        .float("contrast", "Contrast", 1.0, 0.1, 4.0)
+        .int("scale", "Scale", 4, 1, 32)
+        .common(common::FULL)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(cook)
+        .cook(|ctx| common::apply(ctx, cook))
 }
 
 pub(crate) fn definition_2() -> NodeDefinition {
     node("clouds_2", "Clouds 2", CATEGORY)
         .desc("Billowy puffy cloud variation with rounded inverted billow ridges.")
-        .float("scale", "Scale", 4.0, 1.0, 32.0)
-        .int("octaves", "Octaves", 6, 1, 10)
-        .float("roughness", "Roughness", 0.5, 0.0, 1.0)
-        .float("contrast", "Contrast", 1.2, 0.1, 4.0)
+        .int("scale", "Scale", 4, 1, 32)
+        .common(common::FULL)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(cook_billow)
+        .cook(|ctx| common::apply(ctx, cook_billow))
 }
 
 pub(crate) fn definition_3() -> NodeDefinition {
     node("clouds_3", "Clouds 3", CATEGORY)
         .desc("Turbulent stormy cloud variation with domain-warped coordinate distortion.")
-        .float("scale", "Scale", 4.0, 1.0, 32.0)
-        .float("warp", "Turbulence Warp", 0.5, 0.0, 2.0)
-        .int("octaves", "Octaves", 6, 1, 10)
-        .float("roughness", "Roughness", 0.5, 0.0, 1.0)
+        .int("scale", "Scale", 4, 1, 32)
+        .common(common::FULL)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(cook_turbulent)
+        .cook(|ctx| common::apply(ctx, cook_turbulent))
 }
 
 fn cook_billow(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
     let scale = context.f("scale").clamp(1.0, 64.0);
-    let octaves = context.i("octaves").clamp(1, 10) as usize;
-    let persistence = context.f("roughness").clamp(0.0, 1.0);
-    let contrast = context.f("contrast").clamp(0.1, 8.0);
+    let (octaves, persistence, contrast) = (6, 0.5, 1.2);
     let seed = context.i("seed").max(0) as u32;
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
@@ -72,9 +65,7 @@ fn cook_billow(context: &CookContext<'_>) -> CookResult {
 fn cook_turbulent(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
     let scale = context.f("scale").clamp(1.0, 64.0);
-    let warp = context.f("warp").clamp(0.0, 4.0);
-    let octaves = context.i("octaves").clamp(1, 10) as usize;
-    let persistence = context.f("roughness").clamp(0.0, 1.0);
+    let (warp, octaves, persistence) = (0.5, 6, 0.5);
     let seed = context.i("seed").max(0) as u32;
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
@@ -92,9 +83,11 @@ fn cook_turbulent(context: &CookContext<'_>) -> CookResult {
 fn cook(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
     let scale = context.f("scale").clamp(1.0, 64.0);
-    let octaves = context.i("octaves").clamp(1, 10) as usize;
-    let persistence = context.f("roughness").clamp(0.0, 1.0);
-    let contrast = context.f("contrast").clamp(0.1, 8.0);
+    // The plain `clouds` node exposes these; Clouds 1 to 3 use fixed values
+    let has = |id: &str| context.value(id).is_some();
+    let octaves = if has("octaves") { context.i("octaves").clamp(1, 10) as usize } else { 6 };
+    let persistence = if has("roughness") { context.f("roughness").clamp(0.0, 1.0) } else { 0.5 };
+    let contrast = if has("contrast") { context.f("contrast").clamp(0.1, 8.0) } else { 1.0 };
     let seed = context.i("seed").max(0) as u32;
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {

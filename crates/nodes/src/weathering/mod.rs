@@ -140,9 +140,10 @@ pub(crate) fn definition_shadows() -> NodeDefinition {
         .desc("Computes raymarched directional cast shadows across a height field.")
         .gray_in("height", "Height Map")
         .primary_input("height")
-        .angle("sun_angle", "Sun Azimuth", 0.125)
-        .float("sun_elevation", "Sun Elevation", 0.3, 0.05, 1.0)
-        .float("shadow_distance", "Ray Distance", 0.3, 0.01, 1.0)
+        .float("shadow_distance", "Shadow Distance", 0.3, 0.0, 1.0)
+        .float("light_angle", "Light Angle", 0.125, 0.0, 1.0)
+        .float("edges_softness", "Edges Softness", 0.0, 0.0, 1.0)
+        .int("samples", "Samples", 8, 1, 16)
         .gray_out()
         .cook(cook_shadows)
 }
@@ -422,36 +423,45 @@ fn cook_light(context: &CookContext<'_>) -> CookResult {
 }
 
 fn cook_shadows(context: &CookContext<'_>) -> CookResult {
-    let height = context.any_or(0, Kind::Gray, [0.0; 4]);
+    // The input is a binary shape; the shadow is the shape swept along the light direction.
+    let shape = context.any_or(0, Kind::Gray, [0.0; 4]);
     let (w, h) = (context.w, context.h);
-    let sun_ang = context.f("sun_angle") * std::f32::consts::PI * 2.0;
-    let sun_elev = context.f("sun_elevation").clamp(0.01, 1.0);
-    let dist = context.f("shadow_distance").clamp(0.01, 1.0);
+    let angle = context.f("light_angle") * std::f32::consts::TAU;
+    let dist = context.f("shadow_distance").clamp(0.0, 1.0);
+    let softness = context.f("edges_softness").clamp(0.0, 1.0);
+    let samples = context.i("samples").clamp(1, 16);
     let tile = context.tile;
 
-    let steps = 16;
-    let max_dist_px = dist * (w.min(h) as f32);
-    let ray_dx = sun_ang.cos();
-    let ray_dy = sun_ang.sin();
-    let tan_elev = sun_elev.max(0.05);
+    let max_px = dist * w.min(h) as f32 * 0.5;
+    let steps = (max_px.ceil() as i32).clamp(1, 256);
+    let blur_px = softness * 0.05 * w.min(h) as f32;
+    let (dx, dy) = (angle.cos(), -angle.sin());
+    // Perpendicular offsets spread over the penumbra, in a fixed pattern of `samples` taps.
+    let taps: Vec<f32> = (0..samples).map(|i| if samples == 1 { 0.0 } else { (i as f32 / (samples - 1) as f32 - 0.5) * 2.0 }).collect();
 
     Ok(vec![Image::gray(w, h, |x, y| {
-        let (x, y) = (x as i64, y as i64);
-        let h_origin = height.get_gray(x, y, tile);
-        let mut shadow = 1.0f32;
-
-        for s in 1..=steps {
-            let step_dist = (s as f32 / steps as f32) * max_dist_px;
-            let sx = x + (ray_dx * step_dist).round() as i64;
-            let sy = y + (ray_dy * step_dist).round() as i64;
-            let h_sample = height.get_gray(sx, sy, tile);
-            let ray_h = h_origin + step_dist * tan_elev * (1.0 / (w as f32));
-            if h_sample > ray_h {
-                shadow = 0.0;
-                break;
+        let (x, y) = (x as f32, y as f32);
+        let mut lit = 0.0f32;
+        for &tap in &taps {
+            let off = tap * blur_px;
+            let mut covered = false;
+            for s in 1..=steps {
+                // Walking towards the light finds any shape pixel that casts onto this one.
+                let d = s as f32 / steps as f32 * max_px;
+                let sx = (x - dx * d - dy * off).round() as i64;
+                let sy = (y - dy * d + dx * off).round() as i64;
+                if shape.get_gray(sx, sy, tile) > 0.5 {
+                    covered = true;
+                    break;
+                }
+            }
+            if covered {
+                lit += 1.0;
             }
         }
-        shadow
+        let shape_here = shape.get_gray(x as i64, y as i64, tile) > 0.5;
+        // Only the shadow is returned, so the shape itself stays black.
+        if shape_here { 0.0 } else { lit / samples as f32 }
     })])
 }
 

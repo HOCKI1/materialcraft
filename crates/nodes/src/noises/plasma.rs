@@ -1,4 +1,5 @@
 use super::CATEGORY;
+use super::common::{self, CommonBlock};
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 use std::f32::consts::PI;
@@ -6,16 +7,16 @@ use std::f32::consts::PI;
 pub(crate) fn definition() -> NodeDefinition {
     node("plasma", "Plasma", CATEGORY)
         .desc("High-energy plasma noise featuring sinusoidal multi-frequency harmonics.")
-        .float("scale", "Scale", 8.0, 1.0, 32.0)
-        .float("phase", "Phase", 0.0, 0.0, 10.0)
+        .int("scale", "Scale", 8, 1, 128)
+        .common(common::DISORDER_ONLY)
         .gray_out()
-        .cook(cook)
+        .cook(|ctx| common::apply(ctx, cook))
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
     let scale = context.f("scale").clamp(1.0, 64.0);
-    let phase = context.f("phase");
+    let phase = 0.0;
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
         let x = u * scale;

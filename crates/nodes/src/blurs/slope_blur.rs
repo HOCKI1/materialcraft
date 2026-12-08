@@ -10,7 +10,7 @@ pub(crate) fn definition() -> NodeDefinition {
         .gray_in("slope", "Slope Map")
         .gray_in("mask", "Mask")
         .float("intensity", "Intensity", 8.0, 0.0, 16.0)
-        .int("samples", "Samples", 16, 1, 32)
+        .int("samples", "Samples", 16, 0, 32)
         .choice("mode", "Mode", &["Blur", "Min", "Max"], 0)
         .any_out()
         .cook(cook)

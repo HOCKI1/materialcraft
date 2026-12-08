@@ -2,7 +2,7 @@ use super::CATEGORY;
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 
-pub const MODE_OPTIONS: &[&str] = &["Blur", "Min/Chipping", "Max"];
+pub const MODE_OPTIONS: &[&str] = &["Blur", "Min", "Max"];
 
 pub(crate) fn definition() -> NodeDefinition {
     node("slope_blur_color", "Slope Blur Color", CATEGORY)
@@ -11,7 +11,7 @@ pub(crate) fn definition() -> NodeDefinition {
         .primary_input("input")
         .gray_in("slope", "Slope Map")
         .gray_in("mask", "Mask")
-        .int("samples", "Samples", 16, 1, 32)
+        .int("samples", "Samples", 16, 0, 32)
         .float("intensity", "Intensity", 4.0, 0.0, 16.0)
         .choice("mode", "Mode", MODE_OPTIONS, 0)
         .color_out()

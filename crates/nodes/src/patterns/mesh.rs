@@ -5,7 +5,9 @@ use craft_texture::{Image, Kind};
 pub(crate) fn definition_1() -> NodeDefinition {
     node("mesh_1", "Mesh 1", CATEGORY)
         .desc("Square orthogonal wireframe woven wire mesh grid.")
-        .int("tiling", "Tiling", 8, 1, 64)
+        .int("tiling", "Tiling", 4, 1, 16)
+        .boolean("rotate_45", "Rotate 45", false)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
         .float("wire_thickness", "Wire Thickness", 0.15, 0.01, 0.45)
         .float("bevel", "Bevel Width", 0.05, 0.0, 0.2)
         .gray_out()
@@ -15,7 +17,9 @@ pub(crate) fn definition_1() -> NodeDefinition {
 pub(crate) fn definition_2() -> NodeDefinition {
     node("mesh_2", "Mesh 2", CATEGORY)
         .desc("Hexagonal honeycomb / chainmail wire mesh.")
-        .int("tiling", "Tiling", 8, 1, 64)
+        .int("tiling", "Tiling", 4, 1, 16)
+        .boolean("rotate_45", "Rotate 45", false)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
         .float("wire_thickness", "Wire Thickness", 0.12, 0.01, 0.45)
         .gray_out()
         .cook(cook_hex)
@@ -23,13 +27,13 @@ pub(crate) fn definition_2() -> NodeDefinition {
 
 fn cook_square(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
-    let tiling = context.i("tiling").clamp(1, 64) as f32;
     let thickness = context.f("wire_thickness").clamp(0.01, 0.45);
     let bevel = context.f("bevel").clamp(0.001, 0.2);
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
-        let cx = (u * tiling).rem_euclid(1.0);
-        let cy = (v * tiling).rem_euclid(1.0);
+        let (tu, tv) = super::legacy::tile_coords(context, u, v, 1.0);
+        let cx = tu.rem_euclid(1.0);
+        let cy = tv.rem_euclid(1.0);
 
         let dx = (cx - 0.5).abs();
         let dy = (cy - 0.5).abs();
@@ -43,14 +47,14 @@ fn cook_square(context: &CookContext<'_>) -> CookResult {
 
 fn cook_hex(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
-    let tiling = context.i("tiling").clamp(1, 64) as f32;
     let thickness = context.f("wire_thickness").clamp(0.01, 0.45);
 
     let sqrt3 = 3.0f32.sqrt();
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
-        let x = u * tiling * sqrt3;
-        let y = v * tiling * 1.5;
+        let (tu, tv) = super::legacy::tile_coords(context, u, v, 1.0);
+        let x = tu * sqrt3;
+        let y = tv * 1.5;
 
         let hx = (x / sqrt3).round();
         let hy = y.round();

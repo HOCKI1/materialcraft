@@ -1,44 +1,47 @@
 use super::CATEGORY;
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::Kind;
+use std::f32::consts::PI;
 
 pub(crate) fn definition() -> NodeDefinition {
     node("radial_blur", "Radial Blur", CATEGORY)
-        .desc("Blurs pixels along radial paths radiating outward from or inward toward a central pivot point.")
+        .desc("Spins the image around a centre point and averages the result into a rotational (spin) blur.")
         .any_in("input", "Input")
         .primary_input("input")
-        .float("intensity", "Intensity", 1.0, 0.0, 10.0)
-        .int("samples", "Samples", 16, 4, 64)
-        .float2("center", "Center", [0.5, 0.5], 0.0, 1.0)
+        .int("samples", "Samples", 32, 1, 128)
+        .float("angle", "Angle", 0.1, 0.0, 0.5)
+        .float2("center", "Center Position", [0.5, 0.5], 0.0, 1.0)
         .any_out()
         .cook(cook)
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let input = context.any_or(0, Kind::Gray, [0.0; 4]);
-    let intensity = context.f("intensity").clamp(0.0, 10.0);
-    let samples = context.i("samples").clamp(4, 64) as usize;
+    let angle = context.f("angle").clamp(0.0, 0.5) * 2.0 * PI;
+    let samples = context.i("samples").clamp(1, 128) as usize;
     let center = context.v2("center");
     let tiling = context.tiling_axes();
     let kind = input.kind();
+    let aspect = context.w as f32 / context.h as f32;
 
-    if intensity <= 1e-4 {
+    if angle <= 1e-5 || samples <= 1 {
         return Ok(vec![input]);
     }
 
     let inv_samples = 1.0 / samples as f32;
-    let blur_factor = intensity * 0.05;
 
     Ok(vec![craft_texture::Image::generate_uv(context.w, context.h, kind, |u, v| {
-        let dx = u - center[0];
+        let dx = (u - center[0]) * aspect;
         let dy = v - center[1];
 
         let mut accum = [0.0f32; 4];
         for s in 0..samples {
-            let t = (s as f32 * inv_samples) * blur_factor;
-            let sample_u = u - dx * t;
-            let sample_v = v - dy * t;
-            let p = input.sample_axes(sample_u, sample_v, tiling);
+            // Sweep symmetrically around the pixel's own angle.
+            let t = ((s as f32 + 0.5) * inv_samples - 0.5) * angle;
+            let (sin_t, cos_t) = t.sin_cos();
+            let rx = dx * cos_t - dy * sin_t;
+            let ry = dx * sin_t + dy * cos_t;
+            let p = input.sample_axes(center[0] + rx / aspect, center[1] + ry, tiling);
             for c in 0..4 {
                 accum[c] += p[c];
             }

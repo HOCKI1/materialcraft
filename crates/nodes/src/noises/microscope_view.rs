@@ -1,26 +1,29 @@
 use super::CATEGORY;
+use super::common::{self, CommonBlock};
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 
 pub(crate) fn definition() -> NodeDefinition {
     node("microscope_view", "Microscope View", CATEGORY)
         .desc("Microscopic biological structure generator featuring cellular membranes, fluid interiors, and cell nuclei.")
-        .float("scale", "Scale", 8.0, 1.0, 32.0)
-        .float("membrane_thickness", "Membrane Thickness", 0.08, 0.01, 0.3)
-        .float("nucleus_size", "Nucleus Size", 0.15, 0.02, 0.4)
+        .float("scale", "Scale", 4.0, 0.0, 10.0)
+        .float("warp_intensity", "Warp Intensity", 0.0, -1.0, 1.0)
+        .common(common::DISORDER_ONLY)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(cook)
+        .cook(|ctx| common::apply(ctx, cook))
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
-    let scale = context.f("scale").clamp(1.0, 64.0);
-    let membrane_thickness = context.f("membrane_thickness").clamp(0.005, 0.5);
-    let nucleus_size = context.f("nucleus_size").clamp(0.01, 0.5);
+    // Scale 0..10 counts the cells across the tile, two per step
+    let scale = (context.f("scale").clamp(0.0, 10.0) * 2.0).round().max(1.0);
+    let warp = context.f("warp_intensity").clamp(-1.0, 1.0);
+    let (membrane_thickness, nucleus_size) = (0.08, 0.15);
     let seed = context.i("seed").max(0) as u32;
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
+        let (u, v) = common::warp(u, v, warp * 0.25, seed);
         let x = u * scale;
         let y = v * scale;
         let ix = x.floor() as i64;

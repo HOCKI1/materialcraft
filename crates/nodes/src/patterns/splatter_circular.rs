@@ -9,6 +9,8 @@ pub(crate) fn definition() -> NodeDefinition {
         .any_in("pattern_input", "Pattern Input")
         .primary_input("pattern_input")
         .gray_in("mask_map", "Mask Map")
+        .choice("pattern", "Pattern", super::shape_library::PATTERNS, 0)
+        .float("pattern_specific", "Pattern Specific", 0.0, 0.0, 1.0)
         .int("rings", "Rings", 4, 1, 32)
         .int("pattern_amount", "Pattern Amount", 12, 1, 128)
         .float("radius", "Radius", 0.4, 0.05, 1.0)
@@ -50,8 +52,10 @@ fn cook(context: &CookContext<'_>) -> CookResult {
     let angle_random = context.f("angle_random").to_radians();
     let lum_random = context.f("luminance_random").clamp(0.0, 1.0);
     let seed = context.i("seed").max(0) as u32;
+    let pattern = context.i("pattern");
+    let pattern_specific = context.f("pattern_specific").clamp(0.0, 1.0);
 
-    let pattern_input = context.input(0);
+    let pattern_input = if pattern == 0 { context.input(0) } else { None };
     let mask_map = context.input(1);
 
     let is_color = pattern_input.is_some_and(|img| img.kind() == Kind::Color);
@@ -133,11 +137,10 @@ fn cook(context: &CookContext<'_>) -> CookResult {
                             out_data[p_idx] = out_data[p_idx].max(sample[0] * lum);
                         }
                     } else {
-                        // Default disc pattern
-                        let dist = ((lx - 0.5) * (lx - 0.5) + (ly - 0.5) * (ly - 0.5)).sqrt() * 2.0;
-                        if dist <= 1.0 {
-                            let alpha = (1.0 - dist).clamp(0.0, 1.0);
-                            let val = lum * alpha;
+                        // Built-in shape from the shared library (Disc when "Image Input" has no input).
+                        let index = if pattern == 0 { 2 } else { pattern };
+                        if let Some(shape_val) = super::shape_library::eval(index, lx - 0.5, ly - 0.5, pattern_specific) {
+                            let val = lum * shape_val;
                             out_data[p_idx] = out_data[p_idx].max(val);
                         }
                     }

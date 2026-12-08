@@ -3,8 +3,7 @@ use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 use std::f32::consts::PI;
 
-pub const PATTERN_OPTIONS: &[&str] =
-    &["Image Input", "Square", "Disc", "Paraboloid", "Bell", "Gaussian", "Thorn", "Pyramid", "Brick", "Gradation", "Waves", "Capsule", "Cone"];
+pub const PATTERN_OPTIONS: &[&str] = super::shape_library::PATTERNS;
 
 pub const DISTRIBUTION_OPTIONS: &[&str] = &["Random", "By Pattern Number"];
 
@@ -266,109 +265,17 @@ fn cook(context: &CookContext<'_>) -> CookResult {
                             }
                         }
                     }
-                } else if tx.abs() <= 0.5 && ty.abs() <= 0.5 {
-                    let (shape_cov, shape_val) = match pattern_choice {
-                        // Disc (with hole cutout controlled by pattern_specific)
-                        2 => {
-                            let r = (tx * tx + ty * ty).sqrt();
-                            let inner_r = eff_ps * 0.45;
-                            let inside = r >= inner_r && r <= 0.5;
-                            (inside, if inside { 1.0 } else { 0.0 })
-                        }
-                        // Paraboloid
-                        3 => {
-                            let r2 = (tx * tx + ty * ty) * 4.0;
-                            let p = 1.0 + eff_ps * 3.0;
-                            let inside = r2 <= 1.0;
-                            (inside, if inside { (1.0 - r2).max(0.0).powf(p) } else { 0.0 })
-                        }
-                        // Bell
-                        4 => {
-                            let r2 = (tx * tx + ty * ty) * 4.0;
-                            let k = 2.0 + eff_ps * 6.0;
-                            let inside = r2 <= 1.0;
-                            (inside, if inside { (-r2 * k).exp() } else { 0.0 })
-                        }
-                        // Gaussian
-                        5 => {
-                            let r2 = (tx * tx + ty * ty) * 4.0;
-                            let sigma = 0.5 - eff_ps * 0.35;
-                            let inside = r2 <= 1.0;
-                            (inside, if inside { (-r2 / (2.0 * sigma * sigma)).exp() } else { 0.0 })
-                        }
-                        // Thorn
-                        6 => {
-                            let exponent = 0.5 + eff_ps * 0.5;
-                            let v = (1.0 - (tx.abs().powf(exponent) + ty.abs().powf(exponent)) * 1.5).max(0.0);
-                            (v > 0.0, v)
-                        }
-                        // Pyramid
-                        7 => {
-                            let d = tx.abs().max(ty.abs()) * 2.0;
-                            let plateau = eff_ps * 0.8;
-                            let v = if d <= plateau { 1.0 } else { (1.0 - (d - plateau) / (1.0 - plateau).max(0.001)).max(0.0) };
-                            (v > 0.0, v)
-                        }
-                        // Brick
-                        8 => {
-                            let bevel = 0.05 + eff_ps * 0.4;
-                            let bx = ((0.5 - tx.abs()) / bevel).clamp(0.0, 1.0);
-                            let by = ((0.5 - ty.abs()) / bevel).clamp(0.0, 1.0);
-                            let v = bx.min(by);
-                            (v > 0.0, v)
-                        }
-                        // Gradation
-                        9 => {
-                            let angle = eff_ps * PI * 2.0;
-                            let v = (tx * angle.cos() + ty * angle.sin() + 0.5).clamp(0.0, 1.0);
-                            (true, v)
-                        }
-                        // Waves
-                        10 => {
-                            let freq = 1.0 + eff_ps * 5.0;
-                            let v = (tx * PI * 2.0 * freq).sin() * 0.5 + 0.5;
-                            (true, v)
-                        }
-                        // Capsule
-                        11 => {
-                            let cap_r = 0.25 - eff_ps * 0.1;
-                            let hx = (tx.abs() - 0.25).max(0.0);
-                            let d = (hx * hx + ty * ty).sqrt();
-                            let inside = d <= cap_r;
-                            (inside, if inside { 1.0 } else { 0.0 })
-                        }
-                        // Cone
-                        12 => {
-                            let r = (tx * tx + ty * ty).sqrt() * 2.0;
-                            let v = (1.0 - r).max(0.0);
-                            (v > 0.0, v)
-                        }
-                        // Square (with corner rounding controlled by pattern_specific)
-                        _ => {
-                            if eff_ps > 0.0 {
-                                let r = eff_ps * 0.45;
-                                let qx = tx.abs() - (0.5 - r);
-                                let qy = ty.abs() - (0.5 - r);
-                                let d = qx.max(qy).min(0.0) + ((qx.max(0.0)).powi(2) + (qy.max(0.0)).powi(2)).sqrt() - r;
-                                (d <= 0.0, if d <= 0.0 { 1.0 } else { 0.0 })
-                            } else {
-                                (true, 1.0)
-                            }
-                        }
-                    };
-
-                    if shape_cov {
-                        hit = true;
-                        let cov_metric = shape_val.max(0.001);
-                        if cov_metric > best_cov {
-                            best_cov = cov_metric;
-                            best_pixel = [
-                                (shape_val * tile_tint[0]).clamp(0.0, 1.0),
-                                (shape_val * tile_tint[1]).clamp(0.0, 1.0),
-                                (shape_val * tile_tint[2]).clamp(0.0, 1.0),
-                                1.0,
-                            ];
-                        }
+                } else if let Some(shape_val) = super::shape_library::eval(pattern_choice, tx, ty, eff_ps) {
+                    hit = true;
+                    let cov_metric = shape_val.max(0.001);
+                    if cov_metric > best_cov {
+                        best_cov = cov_metric;
+                        best_pixel = [
+                            (shape_val * tile_tint[0]).clamp(0.0, 1.0),
+                            (shape_val * tile_tint[1]).clamp(0.0, 1.0),
+                            (shape_val * tile_tint[2]).clamp(0.0, 1.0),
+                            1.0,
+                        ];
                     }
                 }
             }

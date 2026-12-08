@@ -5,6 +5,7 @@ mod clamp;
 mod color_temperature;
 mod color_transforms;
 mod contrast_luminosity;
+mod extra_nodes;
 mod frequency_filters;
 mod highpass;
 mod histogram_ops;
@@ -51,6 +52,8 @@ pub(crate) fn defs() -> Vec<NodeDefinition> {
         frequency_filters::lighting_cancel_high_definition(),
         frequency_filters::lighting_cancel_low_definition(),
         frequency_filters::luminance_highpass_definition(),
+        extra_nodes::quantize_color_simple_definition(),
+        extra_nodes::histogram_equalize_definition(),
     ]
 }
 

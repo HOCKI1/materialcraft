@@ -8,7 +8,7 @@ pub(crate) fn definition() -> NodeDefinition {
         .any_in("input", "Input")
         .float("min", "Minimum", 0.0, 0.0, 1.0)
         .float("max", "Maximum", 1.0, 0.0, 1.0)
-        .boolean("clamp_alpha", "Clamp alpha", false)
+        .boolean("clamp_alpha", "Apply to Alpha", false)
         .any_out()
         .cook(cook)
 }

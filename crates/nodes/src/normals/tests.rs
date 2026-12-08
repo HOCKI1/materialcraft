@@ -124,3 +124,24 @@ fn test_curvature_modes_and_inputs() {
     assert!(peak_convex > 0.0, "Convex mode on peak should be positive: {peak_convex}");
     assert_eq!(flat_convex, 0.0, "Convex mode on flat should be 0.0");
 }
+
+#[test]
+fn test_normal_uncombine_removes_height_detail() {
+    let height = Image::gray(32, 32, |x, y| 0.5 + 0.1 * ((x as f32 / 32.0 * std::f32::consts::TAU).sin() + (y as f32 / 32.0 * std::f32::consts::TAU).cos()));
+    let flat = Image::filled(32, 32, Kind::Color, [0.5, 0.5, 1.0, 1.0]);
+    let combined =
+        cook("normal_blend", &[Some(flat), Some(cook("normal_sobel", &[Some(height.clone())], &[("intensity", Value::Float(2.0))]).remove(0))], &[]).remove(0);
+
+    let out = cook("normal_uncombine", &[Some(combined), Some(height)], &[]);
+    let spread = out[0].data().chunks(4).map(|p| (p[0] - 0.5).abs().max((p[1] - 0.5).abs())).fold(0.0f32, f32::max);
+    assert!(spread < 0.05, "detail should be removed, residual {spread}");
+}
+
+#[test]
+fn test_normal_to_height_recovers_slope_direction() {
+    let height = Image::gray(32, 32, |x, _| 0.5 + 0.2 * (x as f32 / 32.0 * std::f32::consts::TAU).sin());
+    let normal = cook("normal_sobel", &[Some(height.clone())], &[("intensity", Value::Float(1.0))]).remove(0);
+    let out = cook("normal_to_height", &[Some(normal)], &[]).remove(0);
+    // Highest and lowest points of the sine must land near the original ones.
+    assert!(out.get_gray(8, 0, true) > out.get_gray(24, 0, true));
+}

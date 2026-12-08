@@ -9,12 +9,14 @@ mod gradient_circular;
 mod gradient_linear;
 mod gradients_shapes;
 mod hexagon;
+mod legacy;
 mod masonry_pavement;
 mod mesh;
 mod patterns_3d;
 mod polygon;
 mod scratches;
 mod shape;
+pub(crate) mod shape_library;
 mod splatter_circular;
 mod splatters;
 mod star;
@@ -73,8 +75,8 @@ pub(crate) fn defs() -> Vec<NodeDefinition> {
         masonry_pavement::brick_generator_definition(),
         masonry_pavement::weave_generator_definition(),
         masonry_pavement::tile_random_2_definition(),
-        gradients_shapes::gradient_axial_reflected_definition(),
-        gradients_shapes::gradient_radial_definition(),
+        gradient_axial::definition_reflected(),
+        gradient_circular::definition_radial(),
         gradients_shapes::starburst_definition(),
         gradients_shapes::height_extrude_definition(),
         gradients_shapes::shape_extrude_definition(),

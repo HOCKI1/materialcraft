@@ -6,6 +6,8 @@ use std::f32::consts::PI;
 pub(crate) fn definition_1() -> NodeDefinition {
     node("fibers_1", "Fibers 1", CATEGORY)
         .desc("Dense parallel longitudinal surface fibers and composite striations.")
+        .int("tiling", "Tiling", 1, 1, 16)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
         .int("density", "Density", 32, 4, 128)
         .angle("angle", "Angle", 0.0)
         .float("roughness", "Roughness", 0.3, 0.0, 1.0)
@@ -17,6 +19,8 @@ pub(crate) fn definition_1() -> NodeDefinition {
 pub(crate) fn definition_2() -> NodeDefinition {
     node("fibers_2", "Fibers 2", CATEGORY)
         .desc("Cross-ply bidirectional interlaced fiber composite pattern.")
+        .int("tiling", "Tiling", 1, 1, 16)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
         .int("density", "Density", 32, 4, 128)
         .angle("angle", "Angle", 0.0)
         .float("roughness", "Roughness", 0.3, 0.0, 1.0)
@@ -36,8 +40,9 @@ fn cook_fibers(context: &CookContext<'_>, cross: bool) -> CookResult {
     let sin_a = angle.sin();
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
-        let x = u - 0.5;
-        let y = v - 0.5;
+        let (tu, tv) = super::legacy::tile_coords(context, u, v, 1.0);
+        let x = tu.rem_euclid(1.0) - 0.5;
+        let y = tv.rem_euclid(1.0) - 0.5;
 
         let proj1 = x * cos_a - y * sin_a;
         let t1 = (proj1 * density).rem_euclid(1.0);

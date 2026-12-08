@@ -13,6 +13,18 @@ mod tests;
 
 pub(crate) const CATEGORY: &str = "Filters/Effects";
 
+/// Flood fill data is piecewise constant per island, so it is read without interpolation.
+pub(crate) fn texel(input: &craft_texture::Image, x: u32, y: u32, w: u32, h: u32) -> [f32; 4] {
+    let sx = (u64::from(x) * u64::from(input.width()) / u64::from(w.max(1))) as i64;
+    let sy = (u64::from(y) * u64::from(input.height()) / u64::from(h.max(1))) as i64;
+    input.get(sx, sy, false)
+}
+
+/// True for background pixels of flood fill data.
+pub(crate) fn is_background(s: [f32; 4]) -> bool {
+    s[2] == 0.0 && s[3] == 0.0
+}
+
 pub(crate) fn defs() -> Vec<crate::NodeDefinition> {
     vec![
         node::definition(),

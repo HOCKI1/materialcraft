@@ -16,40 +16,107 @@ pub(crate) fn definition() -> NodeDefinition {
 
 pub(crate) fn definition_1() -> NodeDefinition {
     node("polygon_1", "Polygon 1", CATEGORY)
-        .desc("Standard regular sharp N-sided polygon shape.")
+        .desc("Polygon built from triangular slices with explode, slice size, optional gradient slices and tiling.")
         .int("sides", "Sides", 6, 3, 32)
-        .float("size", "Size", 0.8, 0.05, 1.5)
+        .float("explode", "Explode", 0.0, 0.0, 1.0)
+        .float("triangle_size", "Triangle Size", 1.0, 0.0, 1.0)
+        .float("scale", "Scale", 0.8, 0.0, 1.0)
+        .boolean("auto_scale", "Auto Scale", false)
         .angle("rotation", "Rotation", 0.0)
-        .float("roundness", "Roundness", 0.0, 0.0, 1.0)
+        .boolean("gradient", "Gradient", false)
+        .boolean("gradient_invert", "Gradient Invert", false)
+        .int("tiling", "Tiling", 1, 1, 16)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
+        .boolean("non_square_tiling", "Non Square Tiling", false)
         .gray_out()
-        .cook(cook)
+        .cook(cook_sliced)
 }
 
 pub(crate) fn definition_2() -> NodeDefinition {
     node("polygon_2", "Polygon 2", CATEGORY)
-        .desc("Beveled / gradient height N-sided polygon.")
+        .desc("Smooth gradient polygon with curve and gradient contrast controls.")
         .int("sides", "Sides", 5, 3, 32)
-        .float("size", "Size", 0.8, 0.05, 1.5)
+        .float("scale", "Scale", 0.8, 0.0, 1.0)
         .angle("rotation", "Rotation", 0.0)
-        .float("bevel", "Bevel Width", 0.2, 0.01, 1.0)
+        .float("curve", "Curve", 0.0, -1.0, 1.0)
+        .float("gradient", "Gradient", 1.0, 0.0, 1.0)
+        .boolean("invert_gradient", "Invert Gradient", false)
+        .boolean("auto_scale", "Auto Scale", false)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
         .gray_out()
         .cook(cook_beveled)
+}
+
+fn cook_sliced(context: &CookContext<'_>) -> CookResult {
+    let (w, h) = (context.w, context.h);
+    let sides = context.i("sides").clamp(3, 32);
+    let explode = context.f("explode").clamp(0.0, 1.0);
+    let tri_size = context.f("triangle_size").clamp(0.01, 1.0);
+    let radius = if context.b("auto_scale") { 0.5 } else { context.f("scale").clamp(0.0, 1.0) * 0.5 };
+    let rot = context.f("rotation") * PI;
+    let gradient = context.b("gradient");
+    let invert = context.b("gradient_invert");
+    let tiling = context.i("tiling").clamp(1, 16) as f32;
+    let (asp_x, asp_y) = if context.b("non_square_expansion") { super::gradient_axial::aspect(context) } else { (1.0, 1.0) };
+    let tile_axes =
+        if context.b("non_square_tiling") && context.b("non_square_expansion") { (asp_x.round().max(1.0), asp_y.round().max(1.0)) } else { (1.0, 1.0) };
+
+    let sector = 2.0 * PI / sides as f32;
+    let half = sector * 0.5;
+    let apothem = radius * half.cos();
+    let tan_half = half.tan();
+    let centroid = apothem * 2.0 / 3.0;
+    let push = explode * radius * 0.5;
+
+    Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
+        let tx = (u * tiling * tile_axes.0).rem_euclid(1.0);
+        let ty = (v * tiling * tile_axes.1).rem_euclid(1.0);
+        let x = (tx - 0.5) * asp_x;
+        let y = (ty - 0.5) * asp_y;
+        let (cr, sr) = (rot.cos(), rot.sin());
+        let px = x * cr - y * sr;
+        let py = x * sr + y * cr;
+
+        for k in 0..sides {
+            let a = k as f32 * sector;
+            let (ca, sa) = (a.cos(), a.sin());
+            // Move into the slice frame (x along the slice bisector), undoing the explode shift.
+            let qx = px * ca + py * sa - push;
+            let qy = -px * sa + py * ca;
+            // Triangle size scales the slice about its centroid.
+            let sx = centroid + (qx - centroid) / tri_size;
+            let sy = qy / tri_size;
+            if sx >= 0.0 && sx <= apothem && sy.abs() <= sx * tan_half {
+                let val = if gradient {
+                    let g = (sx / apothem.max(1e-5)).clamp(0.0, 1.0);
+                    if invert { 1.0 - g } else { g }
+                } else {
+                    1.0
+                };
+                return [val, 0.0, 0.0, 1.0];
+            }
+        }
+        [0.0, 0.0, 0.0, 1.0]
+    })])
 }
 
 fn cook_beveled(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
     let sides = context.i("sides").clamp(3, 32) as f32;
-    let size = context.f("size").clamp(0.01, 2.0) * 0.5;
+    let size = if context.b("auto_scale") { 0.5 } else { context.f("scale").clamp(0.0, 1.0) * 0.5 };
     let rot = context.f("rotation") * PI;
-    let bevel = context.f("bevel").clamp(0.01, 1.0) * size;
+    let gradient = context.f("gradient").clamp(0.0, 1.0);
+    let curve = context.f("curve").clamp(-1.0, 1.0);
+    let invert = context.b("invert_gradient");
+    let (asp_x, asp_y) = super::gradient_axial::aspect(context);
 
     let cos_r = rot.cos();
     let sin_r = rot.sin();
     let sector_angle = 2.0 * PI / sides;
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
-        let x = u - 0.5;
-        let y = v - 0.5;
+        let x = (u - 0.5) * asp_x;
+        let y = (v - 0.5) * asp_y;
 
         let rx = x * cos_r - y * sin_r;
         let ry = x * sin_r + y * cos_r;
@@ -64,7 +131,13 @@ fn cook_beveled(context: &CookContext<'_>) -> CookResult {
         let d = r * local_theta.cos();
         let target_r = size * (sector_angle * 0.5).cos();
 
-        let val = if d <= target_r { ((target_r - d) / bevel).clamp(0.0, 1.0) } else { 0.0 };
+        let val = if d <= target_r {
+            let t = ((target_r - d) / (target_r * gradient.max(0.01))).clamp(0.0, 1.0);
+            let t = t.powf(2.0f32.powf(-curve * 2.0));
+            if invert { 1.0 - t } else { t }
+        } else {
+            0.0
+        };
 
         [val, 0.0, 0.0, 1.0]
     })])

@@ -33,12 +33,12 @@ fn cook_with_inputs(id: &str, inputs: &[Option<Image>], param_overrides: &[(&str
 #[test]
 fn test_shape_disc_and_square() {
     // Disc: center at (16, 16) in a 32x32 image should be 1.0; corner (0, 0) should be 0.0
-    let disc = cook("shape", &[("pattern", Value::Enum(0)), ("scale", Value::Float(1.0))], 32);
+    let disc = cook("shape", &[("pattern", Value::Enum(1)), ("scale", Value::Float(1.0))], 32);
     assert!((disc[0].get(16, 16, false)[0] - 1.0).abs() < 1e-3);
     assert_eq!(disc[0].get(0, 0, false)[0], 0.0);
 
     // Square: center (16, 16) is 1.0, corner (0, 0) is 0.0
-    let sq = cook("shape", &[("pattern", Value::Enum(1)), ("scale", Value::Float(0.5))], 32);
+    let sq = cook("shape", &[("pattern", Value::Enum(0)), ("scale", Value::Float(0.5))], 32);
     assert!((sq[0].get(16, 16, false)[0] - 1.0).abs() < 1e-3);
     assert_eq!(sq[0].get(0, 0, false)[0], 0.0);
 }
@@ -60,21 +60,54 @@ fn test_gradient_linear() {
 
 #[test]
 fn test_gradient_axial() {
-    let grad = cook("gradient_axial", &[("tiling", Value::Int(1))], 32);
-    // Center column x=16 has minimum distance to center line -> near 0.0
-    let center = grad[0].get(16, 16, false)[0];
-    // Edges have maximum distance -> near 1.0
-    let edge = grad[0].get(0, 16, false)[0];
-    assert!(center < 0.1, "center was {center}");
-    assert!(edge > 0.9, "edge was {edge}");
+    // Black at Point 1 (left), white at Point 2 (right).
+    let grad = cook("gradient_axial", &[], 32);
+    let left = grad[0].get(0, 16, false)[0];
+    let right = grad[0].get(31, 16, false)[0];
+    assert!(left < 0.1, "left was {left}");
+    assert!(right > 0.9, "right was {right}");
+
+    // Reflected: black at both ends, white in the middle.
+    let reflected = cook("gradient_axial_reflected", &[], 32);
+    assert!(reflected[0].get(0, 16, false)[0] < 0.1);
+    assert!(reflected[0].get(31, 16, false)[0] < 0.1);
+    assert!(reflected[0].get(16, 16, false)[0] > 0.9);
 }
 
 #[test]
-fn test_gradient_circular() {
-    let grad = cook("gradient_circular", &[("radius", Value::Float(0.5))], 32);
-    // Center (16, 16) is at distance 0 -> near 0.0
-    let center = grad[0].get(16, 16, false)[0];
-    assert!(center < 0.1, "center was {center}");
+fn test_gradient_circular_and_radial() {
+    // Circular is an angular sweep: values differ around the centre point.
+    let sweep = cook("gradient_circular", &[], 32);
+    let above = sweep[0].get(16, 4, false)[0];
+    let below = sweep[0].get(16, 28, false)[0];
+    assert!((above - below).abs() > 0.2, "sweep should vary with angle: {above} vs {below}");
+
+    // Radial is white at Point 1 and falls to black at the distance of Point 2.
+    let radial = cook("gradient_radial", &[], 32);
+    assert!(radial[0].get(16, 16, false)[0] > 0.9);
+    assert!(radial[0].get(0, 0, false)[0] < 0.1);
+}
+
+#[test]
+fn test_gradient_linear_numbered_rotation() {
+    let flat = cook("gradient_linear_1", &[("tiling", Value::Int(1)), ("rotation", Value::Enum(0))], 32);
+    let turned = cook("gradient_linear_1", &[("tiling", Value::Int(1)), ("rotation", Value::Enum(1))], 32);
+    // Rotating by 90 degrees swaps the ramp between the two axes.
+    assert!((flat[0].get(16, 0, false)[0] - flat[0].get(16, 31, false)[0]).abs() < 0.1);
+    assert!((flat[0].get(0, 16, false)[0] - flat[0].get(31, 16, false)[0]).abs() > 0.5);
+    assert!((turned[0].get(0, 16, false)[0] - turned[0].get(31, 16, false)[0]).abs() < 0.1);
+    assert!((turned[0].get(16, 0, false)[0] - turned[0].get(16, 31, false)[0]).abs() > 0.5);
+}
+
+#[test]
+fn test_shape_library_patterns_cook() {
+    // Every documented pattern renders something non-empty at its centre in the tile generator.
+    for pattern in 1..super::shape_library::PATTERNS.len() as u32 {
+        let img = cook("tile_generator", &[("pattern", Value::Enum(pattern)), ("x_amount", Value::Int(1)), ("y_amount", Value::Int(1))], 32);
+        let data = img[0].data();
+        assert!(data.iter().all(|v| v.is_finite()), "pattern {pattern} produced non-finite values");
+        assert!(data.iter().any(|&v| v > 0.0), "pattern {pattern} is empty");
+    }
 }
 
 #[test]
@@ -215,7 +248,7 @@ fn test_tile_sampler_pattern_specific() {
     let c = cook(
         "tile_sampler",
         &[
-            ("pattern", Value::Enum(11)), // Capsule
+            ("pattern", Value::Enum(14)), // Capsule
             ("pattern_specific", Value::Float(0.2)),
             ("x_amount", Value::Int(2)),
             ("y_amount", Value::Int(2)),

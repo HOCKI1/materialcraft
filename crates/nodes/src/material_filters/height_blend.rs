@@ -11,6 +11,8 @@ pub(crate) fn definition() -> NodeDefinition {
         .gray_in("mask", "Mask")
         .float("height_offset", "Height Offset", 0.5, 0.0, 1.0)
         .float("contrast", "Contrast", 0.0, 0.0, 1.0)
+        .choice("mode", "Mode", &["Balanced height", "Bottom height priority"], 0)
+        .float("opacity", "Opacity", 1.0, 0.0, 1.0)
         .gray_out() // output 0: Height
         .named_gray_out("mask", "Mask") // output 1: Transition Mask
         .cook(cook)
@@ -23,6 +25,8 @@ fn cook(context: &CookContext<'_>) -> CookResult {
 
     let offset = context.f("height_offset").clamp(0.0, 1.0);
     let contrast = context.f("contrast").clamp(0.0, 1.0);
+    let bottom_priority = context.i("mode") == 1;
+    let opacity = context.f("opacity").clamp(0.0, 1.0);
     let tiling = context.tiling_axes();
 
     let slope = 1.0 / (1.0 - contrast * 0.99);
@@ -44,9 +48,10 @@ fn cook(context: &CookContext<'_>) -> CookResult {
             let user_mask = if let Some(m) = &mask_input { m.sample_axes(u, v, tiling)[0].clamp(0.0, 1.0) } else { 1.0 };
 
             // Height difference offset: positive when top is higher than bottom
-            let diff = (ht + (offset * 2.0 - 1.0)) - hb;
+            // Bottom priority scales the top height by the offset, so the bottom wins wherever it is higher.
+            let diff = if bottom_priority { ht * offset * 2.0 - hb } else { (ht + (offset * 2.0 - 1.0)) - hb };
             let raw_t = diff * 0.5 + 0.5;
-            let t = ((raw_t - 0.5) * slope + 0.5).clamp(0.0, 1.0) * user_mask;
+            let t = ((raw_t - 0.5) * slope + 0.5).clamp(0.0, 1.0) * user_mask * opacity;
 
             let blended_h = (hb * (1.0 - t) + ht * t).clamp(0.0, 1.0);
 

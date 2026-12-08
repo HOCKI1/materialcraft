@@ -1,4 +1,5 @@
 use super::CATEGORY;
+use super::common::{self, CommonBlock};
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 use std::f32::consts::PI;
@@ -18,13 +19,11 @@ pub(crate) fn definition() -> NodeDefinition {
 pub(crate) fn definition_1() -> NodeDefinition {
     node("fur_1", "Fur 1", CATEGORY)
         .desc("Straight short coat fur fibers.")
-        .float("scale", "Scale", 20.0, 1.0, 64.0)
-        .float("length", "Strand Length", 8.0, 1.0, 32.0)
-        .angle("angle", "Comb Angle", 0.25)
-        .float("curl", "Curl", 0.1, 0.0, 1.0)
+        .int("scale", "Scale", 4, 1, 8)
+        .common(common::DISORDER_ONLY)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(cook)
+        .cook(|ctx| common::apply(ctx, cook))
 }
 
 pub(crate) fn definition_2() -> NodeDefinition {
@@ -53,10 +52,12 @@ pub(crate) fn definition_3() -> NodeDefinition {
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
-    let scale = context.f("scale").clamp(1.0, 128.0);
-    let length = context.f("length").clamp(1.0, 64.0);
-    let angle = context.f("angle") * PI;
-    let curl = context.f("curl").clamp(0.0, 1.0);
+    // Fur 1 only exposes Scale (1..8); the others expose the strand shape
+    let simple = context.value("length").is_none();
+    let scale = if simple { context.f("scale").clamp(1.0, 8.0) * 5.0 } else { context.f("scale").clamp(1.0, 128.0) };
+    let length = if simple { 8.0 } else { context.f("length").clamp(1.0, 64.0) };
+    let angle = if simple { 0.25 } else { context.f("angle") } * PI;
+    let curl = if simple { 0.1 } else { context.f("curl").clamp(0.0, 1.0) };
     let seed = context.i("seed").max(0) as u32;
 
     let cos_a = angle.cos();

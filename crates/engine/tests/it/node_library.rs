@@ -93,7 +93,8 @@ fn the_library_tree_lists_categories_and_filters_entries() {
     let expected = fixture::library().packages["sbs://functions.sbs"].graphs.iter().filter(|graph| graph.function.is_some()).count();
     assert_eq!(functions.len(), expected, "every bundled function, across the sub-categories");
     assert!(entries(&mut session, json!({})).iter().all(|entry| entry["missing"].is_null()));
-    assert!(entries(&mut session, json!({"category": "Texture generators"})).is_empty());
+    assert!(!entries(&mut session, json!({"category": "Texture generators"})).is_empty());
+    assert!(entries(&mut session, json!({"category": "No such category"})).is_empty());
 
     let functions = entries(&mut session, json!({"canvas": "function", "filter": "pi"}));
     assert!(functions.iter().any(|entry| entry["id"] == "sbs://functions.sbs#Functions/Math/Pi" && entry["type"] == "functionInstance"));

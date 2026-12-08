@@ -3,18 +3,21 @@ use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 use std::f32::consts::PI;
 
-pub const SHAPES: &[&str] = &["Disc", "Square", "Paraboloid", "Bell", "Cone", "Pyramid", "Hemisphere", "Wave"];
+pub const SHAPES: &[&str] = super::shape_library::SHAPE_NODE_PATTERNS;
 
 pub(crate) fn definition() -> NodeDefinition {
     node("shape", "Shape", CATEGORY)
         .desc("Generates parametric geometric 2D shapes, forms, and height profiles.")
         .generator()
-        .choice("pattern", "Pattern", SHAPES, 0)
+        .choice("pattern", "Pattern", SHAPES, 1)
+        .float("pattern_specific", "Pattern Specific", 0.0, 0.0, 1.0)
         .float("scale", "Scale", 1.0, 0.0, 2.0)
         .float2("size", "Size", [1.0, 1.0], 0.0, 2.0)
         .float("roundness", "Roundness", 0.0, 0.0, 1.0)
         .angle("angle", "Angle", 0.0)
-        .boolean("tiling", "Tiling", false)
+        .int("tiling", "Tiling", 1, 1, 16)
+        .boolean("rotate_45", "Rotation 45", false)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
         .gray_out()
         .cook(cook)
 }
@@ -25,7 +28,10 @@ fn cook(context: &CookContext<'_>) -> CookResult {
     let size = context.v2("size");
     let roundness = context.f("roundness");
     let angle = context.f("angle") * PI;
-    let tile = context.b("tiling");
+    let tiling = context.i("tiling").clamp(1, 16) as f32;
+    let angle = if context.b("rotate_45") { angle + PI * 0.25 } else { angle };
+    let pattern_specific = context.f("pattern_specific");
+    let expand = context.b("non_square_expansion");
 
     let cos_a = angle.cos();
     let sin_a = angle.sin();
@@ -41,13 +47,12 @@ fn cook(context: &CookContext<'_>) -> CookResult {
         let u = (x as f32 + 0.5) / w_f;
         let v = (y as f32 + 0.5) / h_f;
 
-        let (dx, dy) = if tile {
-            let u_t = (u - 0.5).rem_euclid(1.0) - 0.5;
-            let v_t = (v - 0.5).rem_euclid(1.0) - 0.5;
-            (u_t, v_t)
-        } else {
-            (u - 0.5, v - 0.5)
-        };
+        let (mut dx, mut dy) = if tiling > 1.0 { ((u * tiling).rem_euclid(1.0) - 0.5, (v * tiling).rem_euclid(1.0) - 0.5) } else { (u - 0.5, v - 0.5) };
+        if expand {
+            let m = w_f.min(h_f);
+            dx *= w_f / m;
+            dy *= h_f / m;
+        }
 
         // Rotate
         let rx = dx * cos_a - dy * sin_a;
@@ -59,12 +64,12 @@ fn cook(context: &CookContext<'_>) -> CookResult {
 
         let val = match pattern {
             // Disc
-            0 => {
+            1 => {
                 let dist = (px * px + py * py).sqrt();
                 ((0.5 - dist) / pixel_radius).clamp(0.0, 1.0)
             }
             // Square (with optional roundness)
-            1 => {
+            0 => {
                 if r_round <= 1e-4 {
                     let d = px.abs().max(py.abs());
                     ((0.5 - d) / pixel_radius).clamp(0.0, 1.0)
@@ -75,35 +80,11 @@ fn cook(context: &CookContext<'_>) -> CookResult {
                     ((-dist) / pixel_radius).clamp(0.0, 1.0)
                 }
             }
-            // Paraboloid
-            2 => {
-                let dist_sq = px * px + py * py;
-                if dist_sq < 0.25 { (1.0 - dist_sq * 4.0).max(0.0) } else { 0.0 }
+            // Hemisphere is stored after the documented patterns; the library indexes it as 16.
+            k => {
+                let index = if k == super::shape_library::HEMISPHERE_SHAPE_INDEX { 16 } else { k + 1 };
+                super::shape_library::eval(index, px, py, pattern_specific).unwrap_or(0.0)
             }
-            // Bell (Gaussian)
-            3 => {
-                let dist_sq = px * px + py * py;
-                (-16.0 * dist_sq).exp()
-            }
-            // Cone
-            4 => {
-                let dist = (px * px + py * py).sqrt();
-                (1.0 - dist * 2.0).clamp(0.0, 1.0)
-            }
-            // Pyramid
-            5 => {
-                let d = px.abs().max(py.abs());
-                (1.0 - d * 2.0).clamp(0.0, 1.0)
-            }
-            // Hemisphere
-            6 => {
-                let dist_sq = px * px + py * py;
-                if dist_sq < 0.25 { (1.0 - dist_sq * 4.0).sqrt() } else { 0.0 }
-            }
-            // Wave
-            7 if py.abs() <= 0.5 => 0.5 + 0.5 * (px * 2.0 * PI).sin(),
-            7 => 0.0,
-            _ => 0.0,
         };
 
         [val.clamp(0.0, 1.0), 0.0, 0.0, 0.0]

@@ -3,32 +3,17 @@ use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 use std::f32::consts::PI;
 
-pub(crate) fn gradient_axial_reflected_definition() -> NodeDefinition {
-    node("gradient_axial_reflected", "Gradient Axial Reflected", CATEGORY)
-        .desc("Symmetric reflected axial gradient mirrored outward from a central axis.")
-        .angle("angle", "Angle", 0.0)
-        .float("tiling", "Tiling", 1.0, 0.1, 32.0)
-        .gray_out()
-        .cook(cook_gradient_axial_reflected)
-}
-
-pub(crate) fn gradient_radial_definition() -> NodeDefinition {
-    node("gradient_radial", "Gradient Radial", CATEGORY)
-        .desc("Conical 360-degree radial sweep gradient centered around a pivot point.")
-        .angle("angle", "Angle Offset", 0.0)
-        .boolean("clockwise", "Clockwise", true)
-        .gray_out()
-        .cook(cook_gradient_radial)
-}
-
 pub(crate) fn starburst_definition() -> NodeDefinition {
     node("starburst", "Starburst", CATEGORY)
-        .desc("Radiating tapered ray burst generator with beam count, width, and falloff.")
-        .int("rays", "Rays Count", 12, 3, 64)
-        .float("inner_radius", "Inner Radius", 0.1, 0.0, 0.8)
-        .float("outer_radius", "Outer Radius", 0.8, 0.1, 1.0)
+        .desc("Radiating tapered branches around the centre with blur, random rotation and random branch sizes.")
+        .int("branches", "Branches", 12, 3, 512)
+        .float("blur_amount", "Blur Amount", 0.0, 0.0, 32.0)
+        .float("randomness", "Randomness", 0.0, 0.0, 1.0)
+        .float("size_min", "Size Min", 0.5, 0.0, 1.0)
+        .float("size_max", "Size Max", 1.0, 0.0, 2.0)
+        .float("size_variation", "Size Variation", 0.0, 0.0, 1.0)
+        .int("tiling", "Tiling", 1, 1, 16)
         .float("beam_width", "Beam Width", 0.5, 0.05, 1.0)
-        .angle("angle", "Rotation", 0.0)
         .gray_out()
         .cook(cook_starburst)
 }
@@ -66,65 +51,49 @@ pub(crate) fn shape_mapper_definition() -> NodeDefinition {
         .cook(cook_shape_mapper)
 }
 
-fn cook_gradient_axial_reflected(context: &CookContext<'_>) -> CookResult {
-    let (w, h) = (context.w, context.h);
-    let angle = context.f("angle") * PI;
-    let tiling = context.f("tiling").clamp(0.1, 64.0);
-
-    let cos_a = angle.cos();
-    let sin_a = angle.sin();
-
-    Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
-        let x = u - 0.5;
-        let y = v - 0.5;
-        let dist = (x * cos_a - y * sin_a).abs() * 2.0 * tiling;
-        let val = (1.0 - dist).clamp(0.0, 1.0);
-        [val, 0.0, 0.0, 1.0]
-    })])
-}
-
-fn cook_gradient_radial(context: &CookContext<'_>) -> CookResult {
-    let (w, h) = (context.w, context.h);
-    let angle_off = context.f("angle") * PI;
-    let clockwise = context.b("clockwise");
-
-    Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
-        let x = u - 0.5;
-        let y = -(v - 0.5);
-        let mut theta = y.atan2(x) - angle_off;
-        if !clockwise {
-            theta = -theta;
-        }
-        let t = (theta / (2.0 * PI)).rem_euclid(1.0);
-        [t, 0.0, 0.0, 1.0]
-    })])
-}
-
 fn cook_starburst(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
-    let rays = context.i("rays").clamp(3, 128) as f32;
-    let r_in = context.f("inner_radius").clamp(0.0, 1.0) * 0.5;
-    let r_out = context.f("outer_radius").clamp(0.01, 1.0) * 0.5;
+    let branches = context.i("branches").clamp(3, 512);
+    let blur = context.f("blur_amount").clamp(0.0, 32.0) / 32.0;
+    let randomness = context.f("randomness").clamp(0.0, 1.0);
+    let size_min = context.f("size_min").clamp(0.0, 1.0);
+    let size_max = context.f("size_max").clamp(0.0, 2.0);
+    let variation = context.f("size_variation").clamp(0.0, 1.0);
     let width = context.f("beam_width").clamp(0.01, 1.0);
-    let rot = context.f("angle") * PI;
+    let tiling = context.i("tiling").clamp(1, 16) as f32;
+    let seed = context.seed;
+    let step = 2.0 * PI / branches as f32;
+
+    let rand = |k: i32, salt: u32| -> f32 {
+        let h0 = (k as u32).wrapping_mul(0x85eb_ca6b) ^ salt.wrapping_mul(0xc2b2_ae35) ^ seed.wrapping_mul(0x27d4_eb2d);
+        crate::random::hash(h0) as f32 / 4_294_967_295.0
+    };
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
-        let x = u - 0.5;
-        let y = v - 0.5;
+        let x = (u * tiling).rem_euclid(1.0) - 0.5;
+        let y = (v * tiling).rem_euclid(1.0) - 0.5;
         let dist = (x * x + y * y).sqrt();
-
-        if dist < r_in || dist > r_out {
-            [0.0, 0.0, 0.0, 1.0]
-        } else {
-            let theta = y.atan2(x) - rot;
-            let ray_t = (theta * (rays / (2.0 * PI))).rem_euclid(1.0);
-            let ray_d = (ray_t - 0.5).abs() * 2.0;
-
-            let beam = if ray_d <= width { (1.0 - ray_d / width).powf(1.5) } else { 0.0 };
-            let radial_falloff = 1.0 - ((dist - r_in) / (r_out - r_in).max(1e-4));
-            let val = (beam * radial_falloff).clamp(0.0, 1.0);
-            [val, 0.0, 0.0, 1.0]
+        let theta = y.atan2(x);
+        let nearest = (theta / step).round() as i32;
+        let mut best = 0.0f32;
+        for k in (nearest - 1)..=(nearest + 1) {
+            let jitter = (rand(k, 1) - 0.5) * randomness * step;
+            let size = (size_max * (1.0 - variation * rand(k, 2) * (1.0 - size_min))).max(0.0) * 0.5;
+            if size <= 1e-5 || dist >= size {
+                continue;
+            }
+            let mut dth = theta - (k as f32 * step + jitter);
+            dth = (dth + PI).rem_euclid(2.0 * PI) - PI;
+            let along = dist / size;
+            // Perpendicular distance to the branch axis relative to its tapering half width.
+            let half_w = (width * step * 0.5 * dist.max(1e-4) * (1.0 - along) + 1e-4).max(1e-4);
+            let perp = (dth.abs().sin() * dist).abs();
+            let soft = (blur * 0.25 * dist.max(0.02)).max(1e-4);
+            let cover = ((half_w - perp) / soft + 0.5).clamp(0.0, 1.0);
+            let val = cover * (1.0 - along);
+            best = best.max(val);
         }
+        [best.clamp(0.0, 1.0), 0.0, 0.0, 1.0]
     })])
 }
 

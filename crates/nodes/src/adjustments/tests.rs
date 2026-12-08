@@ -78,7 +78,7 @@ fn test_histogram_range() {
         1 => [0.5, 0.0, 0.0, 0.0],
         _ => [1.0, 0.0, 0.0, 0.0],
     });
-    let out = cook("histogram_range", &[Some(input)], &[("range_min", Value::Float(0.2)), ("range_max", Value::Float(0.8))]);
+    let out = cook("histogram_range", &[Some(input)], &[("range", Value::Float(0.4)), ("position", Value::Float(0.5))]);
     assert!((out[0].get(0, 0, false)[0] - 0.2).abs() < 1e-5);
     assert!((out[0].get(1, 0, false)[0] - 0.5).abs() < 1e-5);
     assert!((out[0].get(2, 0, false)[0] - 0.8).abs() < 1e-5);

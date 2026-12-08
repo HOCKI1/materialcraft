@@ -9,6 +9,7 @@ pub(crate) fn definition() -> NodeDefinition {
         .boolean("invert_x", "Invert X (Red)", false)
         .boolean("invert_y", "Invert Y (Green)", true)
         .boolean("invert_z", "Invert Z (Blue)", false)
+        .boolean("invert_alpha", "Invert Alpha", false)
         .color_out()
         .cook(cook)
 }
@@ -18,11 +19,13 @@ fn cook(context: &CookContext<'_>) -> CookResult {
     let inv_x = context.b("invert_x");
     let inv_y = context.b("invert_y");
     let inv_z = context.b("invert_z");
+    let inv_a = context.b("invert_alpha");
 
     Ok(vec![input.map(Kind::Color, |p| {
         let r = if inv_x && p[0].is_finite() { (1.0 - p[0]).clamp(0.0, 1.0) } else { p[0] };
         let g = if inv_y && p[1].is_finite() { (1.0 - p[1]).clamp(0.0, 1.0) } else { p[1] };
         let b = if inv_z && p[2].is_finite() { (1.0 - p[2]).clamp(0.0, 1.0) } else { p[2] };
-        [r, g, b, p[3]]
+        let a = if inv_a && p[3].is_finite() { (1.0 - p[3]).clamp(0.0, 1.0) } else { p[3] };
+        [r, g, b, a]
     })])
 }

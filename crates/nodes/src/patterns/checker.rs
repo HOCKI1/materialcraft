@@ -15,13 +15,25 @@ pub(crate) fn definition() -> NodeDefinition {
 
 pub(crate) fn definition_1() -> NodeDefinition {
     node("checker_1", "Checker 1", CATEGORY)
-        .desc("Standard alternating 2-color checkerboard tile pattern.")
+        .desc("Alternating 2-colour checkerboard with tiling and optional 45 degree rotation.")
         .generator()
-        .int("tiling_x", "Tiling X", 2, 1, 64)
-        .int("tiling_y", "Tiling Y", 2, 1, 64)
+        .int("tiling", "Tiling", 4, 1, 16)
+        .boolean("rotate_45", "Rotate 45", false)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
         .boolean("invert", "Invert", false)
         .gray_out()
-        .cook(cook)
+        .cook(cook_1)
+}
+
+fn cook_1(context: &CookContext<'_>) -> CookResult {
+    let invert = context.b("invert");
+    let (w_f, h_f) = (context.w as f32, context.h as f32);
+    Ok(vec![Image::generate(context.w, context.h, Kind::Gray, |x, y| {
+        let (cu, cv) = super::legacy::tile_coords(context, (x as f32 + 0.5) / w_f, (y as f32 + 0.5) / h_f, 1.0);
+        let white = ((cu.floor() as i64) + (cv.floor() as i64)).rem_euclid(2) == 0;
+        let val = if white != invert { 1.0 } else { 0.0 };
+        [val, 0.0, 0.0, 0.0]
+    })])
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {

@@ -2,6 +2,7 @@ pub const CATEGORY: &str = "Filters/Normal map";
 
 mod ambient_occlusion;
 mod curvature;
+mod formats;
 mod normal_combine;
 mod normal_invert;
 mod normal_normalize;
@@ -27,6 +28,7 @@ pub(crate) fn defs() -> Vec<NodeDefinition> {
         normal_ops::definition_normal_transform(),
         normal_ops::definition_normal_vector_rotation(),
         normal_ops::definition_bent_normal(),
+        normal_ops::definition_normal_uncombine(),
     ]
 }
 

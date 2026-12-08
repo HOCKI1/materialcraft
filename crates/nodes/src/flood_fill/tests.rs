@@ -89,3 +89,39 @@ fn test_flood_fill_pipeline() {
     let g_right = grad_img.get_gray(11, 8, false);
     assert!(g_right > g_left, "Horizontal gradient should increase along X: left={g_left}, right={g_right}");
 }
+
+#[test]
+fn test_flood_fill_to_index_is_row_major_and_seedless() {
+    let mask = Image::gray(32, 32, |x, y| {
+        let in_sq1 = (4..12).contains(&x) && (4..12).contains(&y);
+        let in_sq2 = (20..28).contains(&x) && (20..28).contains(&y);
+        if in_sq1 || in_sq2 { 1.0 } else { 0.0 }
+    });
+    let no_res = |_: &str| None;
+    let vars = BTreeMap::new();
+    let overrides = BTreeMap::new();
+    let run = |id: &str, input: Image| {
+        let def = find(id).expect("definition");
+        let params = resolve_params(def, &overrides);
+        let inputs = [Some(input)];
+        let ctx = CookContext {
+            format: materialcraft_core::OutputFormat::F32,
+            w: 32,
+            h: 32,
+            seed: 0,
+            tile: false,
+            inputs: &inputs,
+            params: &params,
+            resource: &no_res,
+            vars: &vars,
+        };
+        (def.cook)(&ctx).expect("cook").remove(0)
+    };
+    let data = run("flood_fill", mask);
+    let index = run("flood_fill_to_index", data.clone());
+    let (first, second, bg) = (index.get_gray(8, 8, false), index.get_gray(24, 24, false), index.get_gray(0, 0, false));
+    assert!(first > bg && second > first, "indices should follow row-major order: {first} {second} {bg}");
+    let pos = run("flood_fill_to_position", data);
+    let p = pos.get(8, 8, false);
+    assert!((p[0] - 0.25).abs() < 0.05 && (p[1] - 0.25).abs() < 0.05);
+}

@@ -1,24 +1,30 @@
 use super::CATEGORY;
+use super::common;
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 
 pub(crate) fn definition() -> NodeDefinition {
     node("creased", "Creased", CATEGORY)
         .desc("Creased and crumpled paper-like folds and ridges based on multi-frequency Voronoi distance transforms.")
-        .float("scale", "Scale", 8.0, 1.0, 32.0)
-        .float("relief", "Relief", 1.0, 0.1, 4.0)
+        .int("scale", "Scale", 3, 1, 8)
+        .float("warp_intensity", "Warp Intensity", 16.0, 0.0, 128.0)
+        .float("disorder", "Disorder", 0.0, 0.0, 100.0)
+        .boolean("non_square", "Non-Square Expansion", false)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(cook)
+        .cook(|ctx| common::apply_non_square(ctx, cook))
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
     let scale = context.f("scale").clamp(1.0, 64.0);
-    let relief = context.f("relief").clamp(0.1, 8.0);
-    let seed = context.i("seed").max(0) as u32;
+    let relief = 1.0;
+    let warp = context.f("warp_intensity").clamp(0.0, 128.0) / 128.0;
+    // Disorder moves the creases to a different arrangement
+    let seed = (context.i("seed").max(0) as u32).wrapping_add((context.f("disorder").clamp(0.0, 100.0) * 100.0) as u32);
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
+        let (u, v) = common::warp(u, v, warp * 0.5, seed);
         let mut sum = 0.0f32;
         let mut cur_scale = scale;
         let mut weight = 0.5f32;

@@ -8,6 +8,8 @@ pub(crate) fn definition() -> NodeDefinition {
         .desc("Randomized grid tile generator with per-tile rotation, random scale, missing tiles, and luminance variation.")
         .int("x_amount", "X Amount", 8, 1, 64)
         .int("y_amount", "Y Amount", 8, 1, 64)
+        .choice("pattern", "Pattern", super::shape_library::PATTERNS, 8)
+        .float("pattern_specific", "Pattern Specific", 0.0, 0.0, 1.0)
         .float("gap", "Gap", 0.05, 0.0, 0.5)
         .float("bevel", "Bevel", 0.1, 0.0, 0.5)
         .float("scale_random", "Scale Random", 0.2, 0.0, 1.0)
@@ -31,6 +33,8 @@ fn cook(context: &CookContext<'_>) -> CookResult {
     let missing = context.f("missing_tiles").clamp(0.0, 1.0);
     let lum_rand = context.f("luminance_random").clamp(0.0, 1.0);
     let seed = context.i("seed").max(0) as u32;
+    let pattern = context.i("pattern");
+    let pattern_specific = context.f("pattern_specific").clamp(0.0, 1.0);
 
     let n_x = x_count as f32;
     let n_y = y_count as f32;
@@ -88,10 +92,14 @@ fn cook(context: &CookContext<'_>) -> CookResult {
                 height_data[idx] = 0.0;
                 mask_data[idx] = 1.0;
             } else {
-                let bx = ((half_side - dx) / bevel).clamp(0.0, 1.0);
-                let by = ((half_side - dy) / bevel).clamp(0.0, 1.0);
-                let shape = bx.min(by);
-                let profile = (shape * PI * 0.5).sin();
+                let profile = if matches!(pattern, 0 | 8) {
+                    let bx = ((half_side - dx) / bevel).clamp(0.0, 1.0);
+                    let by = ((half_side - dy) / bevel).clamp(0.0, 1.0);
+                    (bx.min(by) * PI * 0.5).sin()
+                } else {
+                    let inv = 0.5 / half_side.max(1e-4);
+                    super::shape_library::eval(pattern, rx * inv, ry * inv, pattern_specific).unwrap_or(0.0)
+                };
                 let lum = 1.0 - r_lum * lum_rand;
 
                 height_data[idx] = (profile * lum).clamp(0.0, 1.0);

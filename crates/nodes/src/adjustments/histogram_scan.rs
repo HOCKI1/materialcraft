@@ -10,6 +10,7 @@ pub(crate) fn definition() -> NodeDefinition {
         .gray_in("position_map", "Position Map")
         .float("position", "Position", 0.5, 0.0, 1.0)
         .float("contrast", "Contrast", 0.5, 0.0, 1.0)
+        .boolean("invert_position", "Invert Position", false)
         .gray_out()
         .cook(cook)
 }
@@ -18,6 +19,7 @@ fn cook(context: &CookContext<'_>) -> CookResult {
     let input = context.gray_or(0, 0.0);
     let pos_map = context.sized(1);
     let tile = context.tile;
+    let invert = context.b("invert_position");
 
     let position = context.f("position");
     let contrast = context.f("contrast");
@@ -41,6 +43,6 @@ fn cook(context: &CookContext<'_>) -> CookResult {
         });
 
         let out = ((v - effective_pos) * inv_width + 0.5).clamp(0.0, 1.0);
-        [out, 0.0, 0.0, 0.0]
+        [if invert { 1.0 - out } else { out }, 0.0, 0.0, 0.0]
     })])
 }

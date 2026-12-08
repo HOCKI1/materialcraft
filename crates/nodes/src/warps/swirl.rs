@@ -5,41 +5,39 @@ use std::f32::consts::PI;
 
 pub(crate) fn definition() -> NodeDefinition {
     node("swirl", "Swirl", CATEGORY)
-        .desc("Vortex swirl distortion rotating image pixels around a center pivot proportional to radial distance.")
+        .desc("Twists the image around a centre: the matrix moves and scales the swirl area, Amount sets the twist.")
         .any_in("input", "Input")
         .primary_input("input")
-        .float("angle", "Angle", 2.0, -10.0, 10.0)
-        .float("radius", "Radius", 0.5, 0.05, 1.5)
-        .float2("center", "Center", [0.5, 0.5], 0.0, 1.0)
+        .float4("matrix", "Matrix", [0.5, 0.5, 0.5, 0.5], 0.0, 4.0)
+        .float("offset", "Offset", 0.0, 0.0, 1.0)
+        .float("amount", "Amount", 2.0, -16.0, 16.0)
         .any_out()
         .cook(cook)
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let input = context.any_or(0, Kind::Gray, [0.0; 4]);
-    let angle_param = context.f("angle") * PI;
-    let radius = context.f("radius").clamp(0.01, 2.0);
-    let center = context.v2("center");
+    // Matrix: centre x, centre y, radius x, radius y of the swirl ellipse in canvas units.
+    let m = context.v4("matrix");
+    let (center, radius) = ([m[0], m[1]], [m[2].max(1e-3), m[3].max(1e-3)]);
+    let amount = context.f("amount").clamp(-16.0, 16.0) * PI;
+    let offset = context.f("offset").clamp(0.0, 1.0);
     let tiling = context.tiling_axes();
     let kind = input.kind();
 
     Ok(vec![craft_texture::Image::generate_uv(context.w, context.h, kind, |u, v| {
-        let dx = u - center[0];
-        let dy = v - center[1];
+        let dx = (u - center[0]) / radius[0];
+        let dy = (v - center[1]) / radius[1];
         let dist = (dx * dx + dy * dy).sqrt();
-
-        if dist < radius {
-            let percent = (radius - dist) / radius;
-            let theta = percent * percent * angle_param;
-            let cos_t = theta.cos();
-            let sin_t = theta.sin();
-
-            let rx = dx * cos_t - dy * sin_t;
-            let ry = dx * sin_t + dy * cos_t;
-
-            input.sample_axes(center[0] + rx, center[1] + ry, tiling)
-        } else {
-            input.sample_axes(u, v, tiling)
+        if dist >= 1.0 {
+            return input.sample_axes(u, v, tiling);
         }
+        // Offset keeps a rigidly rotating core before the twist falls off.
+        let falloff = ((1.0 - dist) / (1.0 - offset * 0.999)).clamp(0.0, 1.0);
+        let theta = falloff * falloff * amount;
+        let (sin_t, cos_t) = theta.sin_cos();
+        let rx = (dx * cos_t - dy * sin_t) * radius[0];
+        let ry = (dx * sin_t + dy * cos_t) * radius[1];
+        input.sample_axes(center[0] + rx, center[1] + ry, tiling)
     })])
 }

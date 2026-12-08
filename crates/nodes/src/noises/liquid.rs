@@ -1,26 +1,28 @@
 use super::CATEGORY;
+use super::common::{self, CommonBlock};
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 
 pub(crate) fn definition() -> NodeDefinition {
     node("liquid", "Liquid", CATEGORY)
         .desc("Simulates viscous organic liquid droplets, bubbles, and metaball surface tension.")
-        .float("scale", "Scale", 8.0, 1.0, 32.0)
-        .float("viscosity", "Viscosity", 0.5, 0.0, 1.0)
-        .float("contrast", "Contrast", 2.0, 0.5, 6.0)
+        .int("scale", "Scale", 8, 1, 128)
+        .float("warp_intensity", "Warp Intensity", 0.0, 0.0, 1.0)
+        .common(common::DISORDER_ONLY)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(cook)
+        .cook(|ctx| common::apply(ctx, cook))
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
     let scale = context.f("scale").clamp(1.0, 64.0);
-    let viscosity = context.f("viscosity").clamp(0.0, 1.0);
-    let contrast = context.f("contrast").clamp(0.1, 8.0);
+    let (viscosity, contrast) = (0.5, 2.0);
+    let warp = context.f("warp_intensity").clamp(0.0, 1.0);
     let seed = context.i("seed").max(0) as u32;
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
+        let (u, v) = common::warp(u, v, warp * 0.25, seed);
         let x = u * scale;
         let y = v * scale;
         let ix = x.floor() as i64;

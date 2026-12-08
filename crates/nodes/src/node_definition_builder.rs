@@ -114,6 +114,10 @@ impl NodeDefinitionBuilder {
         self.push(id, label, Value::Float2(d), min, max)
     }
 
+    pub fn float3(self, id: &'static str, label: &'static str, d: [f32; 3], min: f32, max: f32) -> NodeDefinitionBuilder {
+        self.push(id, label, Value::Float3(d), min, max)
+    }
+
     pub fn float4(self, id: &'static str, label: &'static str, default: [f32; 4], min: f32, max: f32) -> NodeDefinitionBuilder {
         self.push(id, label, Value::Float4(default), min, max)
     }

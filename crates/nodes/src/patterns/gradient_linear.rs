@@ -17,44 +17,64 @@ pub(crate) fn definition() -> NodeDefinition {
         .cook(cook)
 }
 
+pub const ROTATIONS: &[&str] = &["0", "90", "180", "270"];
+
 pub(crate) fn definition_1() -> NodeDefinition {
     node("gradient_linear_1", "Gradient Linear 1", CATEGORY)
-        .desc("Standard linear ramp gradient (0 to 1).")
+        .desc("Linear ramp from black to white, repeated by Tiling.")
         .generator()
-        .angle("angle", "Angle", 0.0)
-        .int("tiling", "Tiling", 1, 1, 64)
-        .boolean("reverse", "Reverse", false)
+        .int("tiling", "Tiling", 1, 1, 16)
+        .choice("rotation", "Rotation", ROTATIONS, 0)
         .gray_out()
-        .cook(|ctx| cook_fixed_cycle(ctx, 0))
+        .cook(|ctx| cook_numbered(ctx, 1))
 }
 
 pub(crate) fn definition_2() -> NodeDefinition {
     node("gradient_linear_2", "Gradient Linear 2", CATEGORY)
-        .desc("Symmetric reflected linear gradient mirrored from center.")
+        .desc("Linear gradient with a rounded (sinusoidal) black-white-black profile.")
         .generator()
-        .angle("angle", "Angle", 0.0)
-        .int("tiling", "Tiling", 1, 1, 64)
-        .boolean("reverse", "Reverse", false)
+        .int("tiling", "Tiling", 1, 1, 16)
+        .choice("rotation", "Rotation", ROTATIONS, 0)
         .gray_out()
-        .cook(|ctx| cook_fixed_cycle(ctx, 2))
+        .cook(|ctx| cook_numbered(ctx, 2))
 }
 
 pub(crate) fn definition_3() -> NodeDefinition {
     node("gradient_linear_3", "Gradient Linear 3", CATEGORY)
-        .desc("Periodic repeating linear sawtooth ramp.")
+        .desc("Linear gradient with a sharp straight slope and a controllable peak Position.")
         .generator()
-        .angle("angle", "Angle", 0.0)
-        .int("tiling", "Tiling", 2, 1, 64)
-        .boolean("reverse", "Reverse", false)
+        .int("tiling", "Tiling", 1, 1, 16)
+        .float("position", "Position", 0.5, 0.0, 1.0)
+        .choice("rotation", "Rotation", ROTATIONS, 0)
         .gray_out()
-        .cook(|ctx| cook_fixed_cycle(ctx, 1))
+        .cook(|ctx| cook_numbered(ctx, 3))
 }
 
-fn cook_fixed_cycle(context: &CookContext<'_>, cycle: i32) -> CookResult {
-    let angle = context.f("angle") * 2.0 * PI;
-    let tiling = context.i("tiling").max(1) as f32;
-    let reverse = context.b("reverse");
-    cook_internal(context, angle, tiling, cycle, reverse)
+fn cook_numbered(context: &CookContext<'_>, kind: i32) -> CookResult {
+    let tiling = context.i("tiling").clamp(1, 16) as f32;
+    let angle = context.i("rotation").clamp(0, 3) as f32 * PI * 0.5;
+    let position = if kind == 3 { context.f("position").clamp(0.0, 1.0) } else { 0.5 };
+    let (cos_a, sin_a) = (angle.cos(), angle.sin());
+    let (w_f, h_f) = (context.w as f32, context.h as f32);
+
+    Ok(vec![Image::generate(context.w, context.h, Kind::Gray, |x, y| {
+        let u = (x as f32 + 0.5) / w_f - 0.5;
+        let v = (y as f32 + 0.5) / h_f - 0.5;
+        let t = (u * cos_a + v * sin_a + 0.5) * tiling;
+        let f = t.rem_euclid(1.0);
+        let val = match kind {
+            1 => f,
+            2 => 0.5 - 0.5 * (f * 2.0 * PI).cos(),
+            _ => {
+                if f < position {
+                    f / position.max(1e-4)
+                } else {
+                    (1.0 - f) / (1.0 - position).max(1e-4)
+                }
+            }
+        };
+        [val.clamp(0.0, 1.0), 0.0, 0.0, 0.0]
+    })])
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {

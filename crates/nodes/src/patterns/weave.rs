@@ -25,37 +25,35 @@ pub(crate) fn definition() -> NodeDefinition {
 
 pub(crate) fn definition_1() -> NodeDefinition {
     node("weave_1", "Weave 1", CATEGORY)
-        .desc("Plain 1x1 criss-cross over-under fabric weave.")
-        .int("x_amount", "X Amount", 8, 1, 64)
-        .int("y_amount", "Y Amount", 8, 1, 64)
+        .desc("Simple plain weave pattern.")
+        .int("tiling", "Tiling", 4, 1, 16)
+        .boolean("rotate_45", "Rotate 45", false)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
         .float("thread_width", "Thread Width", 0.85, 0.1, 1.0)
         .float("thread_profile", "Thread Profile", 0.5, 0.0, 1.0)
         .float("gap_depth", "Gap Depth", 0.8, 0.0, 1.0)
-        .float("thread_warp_curl", "Warp Curve", 0.5, 0.0, 1.0)
-        .float("thread_weft_curl", "Weft Curve", 0.5, 0.0, 1.0)
         .int("thread_subdivision", "Thread Strands", 1, 1, 8)
         .gray_out()
         .named_gray_out("warp_mask", "Warp Mask")
         .named_gray_out("weft_mask", "Weft Mask")
-        .cook(cook)
+        .cook(|ctx| cook_with(ctx, Some(0)))
 }
 
 pub(crate) fn definition_2() -> NodeDefinition {
     node("weave_2", "Weave 2", CATEGORY)
-        .desc("Twill 2x2 diagonal ribbed denim/canvas weave.")
-        .int("x_amount", "X Amount", 8, 1, 64)
-        .int("y_amount", "Y Amount", 8, 1, 64)
-        .choice("weave_type", "Weave Type", WEAVE_TYPE_OPTIONS, 1)
+        .desc("Twill weave pattern with a Disorder control that jumbles the stitches (at maximum it acts as noise).")
+        .int("tiling", "Tiling", 4, 1, 16)
+        .float("disorder", "Disorder", 0.0, 0.0, 1.0)
+        .boolean("rotate_45", "Rotate 45", false)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
         .float("thread_width", "Thread Width", 0.9, 0.1, 1.0)
         .float("thread_profile", "Thread Profile", 0.5, 0.0, 1.0)
         .float("gap_depth", "Gap Depth", 0.8, 0.0, 1.0)
-        .float("thread_warp_curl", "Warp Curve", 0.5, 0.0, 1.0)
-        .float("thread_weft_curl", "Weft Curve", 0.5, 0.0, 1.0)
         .int("thread_subdivision", "Thread Strands", 1, 1, 8)
         .gray_out()
         .named_gray_out("warp_mask", "Warp Mask")
         .named_gray_out("weft_mask", "Weft Mask")
-        .cook(cook)
+        .cook(|ctx| cook_with(ctx, Some(1)))
 }
 
 fn is_warp_on_top(x_cell: i32, y_cell: i32, weave_type: usize) -> bool {
@@ -84,11 +82,19 @@ fn is_warp_on_top(x_cell: i32, y_cell: i32, weave_type: usize) -> bool {
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
+    cook_with(context, None)
+}
+
+fn cook_with(context: &CookContext<'_>, fixed_type: Option<usize>) -> CookResult {
     let width = context.w as usize;
     let height = context.h as usize;
     let x_count = context.i("x_amount").max(1);
     let y_count = context.i("y_amount").max(1);
-    let weave_type = context.i("weave_type").max(0) as usize;
+    let weave_type = fixed_type.unwrap_or_else(|| context.i("weave_type").max(0) as usize);
+    let legacy = fixed_type.is_some();
+    let thread_scale = if weave_type == 0 { 2.0 } else { 4.0 };
+    let disorder = if legacy { context.f("disorder").clamp(0.0, 1.0) } else { 0.0 };
+    let seed = context.seed;
     let thread_width = context.f("thread_width").clamp(0.01, 1.0);
     let thread_profile = context.f("thread_profile").clamp(0.0, 1.0);
     let gap_depth = context.f("gap_depth").clamp(0.0, 1.0);
@@ -103,17 +109,24 @@ fn cook(context: &CookContext<'_>) -> CookResult {
 
     for y in 0..height {
         let v = (y as f32 + 0.5) * h_inv;
-        let v_cell = (v * y_count as f32).floor() as i32;
-        let v_local = (v * y_count as f32).fract(); // 0..1
 
         for x in 0..width {
             let u = (x as f32 + 0.5) * w_inv;
-            let u_cell = (u * x_count as f32).floor() as i32;
-            let u_local = (u * x_count as f32).fract(); // 0..1
+            let (tu, tv) = if legacy { super::legacy::tile_coords(context, u, v, thread_scale) } else { (u * x_count as f32, v * y_count as f32) };
+            let u_cell = tu.floor() as i32;
+            let v_cell = tv.floor() as i32;
+            let u_local = tu - tu.floor();
+            let v_local = tv - tv.floor();
 
             let idx = y * width + x;
 
-            let warp_top = is_warp_on_top(u_cell, v_cell, weave_type);
+            let mut warp_top = is_warp_on_top(u_cell, v_cell, weave_type);
+            if disorder > 0.0 {
+                let h0 = (u_cell as u32).wrapping_mul(0x85eb_ca6b) ^ (v_cell as u32).wrapping_mul(0xc2b2_ae35) ^ seed.wrapping_mul(0x27d4_eb2d);
+                if (crate::random::hash(h0) as f32 / 4_294_967_295.0) < disorder * 0.5 {
+                    warp_top = !warp_top;
+                }
+            }
 
             // Warp runs vertically (along y/v), spans across u
             // Weft runs horizontally (along x/u), spans across v

@@ -1,25 +1,26 @@
 use super::CATEGORY;
+use super::common::{self, CommonBlock};
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 
 pub(crate) fn definition() -> NodeDefinition {
     node("fluid", "Fluid", CATEGORY)
         .desc("Simulates fluid advection and vortex swirl using curl-distorted multi-frequency noise.")
-        .float("scale", "Scale", 4.0, 1.0, 32.0)
-        .float("swirl", "Swirl Intensity", 2.0, 0.0, 8.0)
-        .int("octaves", "Octaves", 4, 1, 8)
-        .int("iterations", "Advection Iterations", 3, 1, 6)
+        .int("scale", "Scale", 4, 1, 32)
+        .float("warp_intensity", "Warp Intensity", 0.25, 0.0, 1.0)
+        .int("pattern_size", "Pattern Size", 4, 1, 32)
+        .common(common::DISORDER_ONLY)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(cook)
+        .cook(|ctx| common::apply(ctx, cook))
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let (w, h) = (context.w, context.h);
     let scale = context.f("scale").clamp(1.0, 64.0);
-    let swirl = context.f("swirl").clamp(0.0, 16.0);
-    let octaves = context.i("octaves").clamp(1, 8) as usize;
-    let iterations = context.i("iterations").clamp(1, 6) as usize;
+    let swirl = context.f("warp_intensity").clamp(0.0, 1.0) * 8.0;
+    let pattern_size = context.f("pattern_size").clamp(1.0, 64.0);
+    let (octaves, iterations) = (4, 3);
     let seed = context.i("seed").max(0) as u32;
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
@@ -42,7 +43,7 @@ fn cook(context: &CookContext<'_>) -> CookResult {
             cur_v += grad_x * step;
         }
 
-        let val = super::perlin::sample_perlin_fbm(cur_u, cur_v, scale, octaves, 0.5, 2.0, seed.wrapping_add(9999));
+        let val = super::perlin::sample_perlin_fbm(cur_u, cur_v, pattern_size, octaves, 0.5, 2.0, seed.wrapping_add(9999));
         [val, 0.0, 0.0, 1.0]
     })])
 }

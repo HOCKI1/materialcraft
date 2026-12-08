@@ -3,6 +3,7 @@ pub(crate) mod blue_noise_fast;
 pub(crate) mod bnw_spots;
 pub(crate) mod caustics;
 pub(crate) mod clouds;
+pub(crate) mod common;
 pub(crate) mod cracks;
 pub(crate) mod creased;
 pub(crate) mod crystal;
@@ -25,7 +26,6 @@ pub(crate) mod plasma;
 pub(crate) mod simplex;
 pub(crate) mod turbulence;
 pub(crate) mod voronoi;
-pub(crate) mod voronoi_fractal;
 pub(crate) mod waveform;
 pub(crate) mod white_noise;
 pub(crate) mod white_noise_fast;
@@ -132,7 +132,7 @@ pub(crate) fn defs() -> Vec<crate::NodeDefinition> {
         voronoi::definition_2(),
         voronoi::definition_3(),
         voronoi::definition_4(),
-        voronoi_fractal::definition(),
+        noise_3d::voronoi_fractal_definition(),
         waveform::definition(),
         waveform::definition_1(),
         white_noise::definition(),

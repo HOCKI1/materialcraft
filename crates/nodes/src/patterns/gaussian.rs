@@ -6,6 +6,8 @@ use std::f32::consts::PI;
 pub(crate) fn definition_1() -> NodeDefinition {
     node("gaussian_1", "Gaussian 1", CATEGORY)
         .desc("Symmetric radial 2D Gaussian bell distribution.")
+        .int("tiling", "Tiling", 1, 1, 16)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
         .float("radius", "Radius", 0.4, 0.05, 1.0)
         .gray_out()
         .cook(cook_radial)
@@ -14,6 +16,8 @@ pub(crate) fn definition_1() -> NodeDefinition {
 pub(crate) fn definition_2() -> NodeDefinition {
     node("gaussian_2", "Gaussian 2", CATEGORY)
         .desc("Anisotropic / elliptical 2D Gaussian profile with independent X and Y radii and orientation.")
+        .int("tiling", "Tiling", 1, 1, 16)
+        .boolean("non_square_expansion", "Non Square Expansion", false)
         .float("radius_x", "Radius X", 0.4, 0.05, 1.0)
         .float("radius_y", "Radius Y", 0.2, 0.05, 1.0)
         .angle("angle", "Angle", 0.0)
@@ -27,8 +31,9 @@ fn cook_radial(context: &CookContext<'_>) -> CookResult {
     let two_sigma_sq = 2.0 * r * r;
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
-        let dx = u - 0.5;
-        let dy = v - 0.5;
+        let (tu, tv) = super::legacy::tile_coords(context, u, v, 1.0);
+        let dx = tu.rem_euclid(1.0) - 0.5;
+        let dy = tv.rem_euclid(1.0) - 0.5;
         let d_sq = dx * dx + dy * dy;
         let val = (-d_sq / two_sigma_sq).exp();
         [val.clamp(0.0, 1.0), 0.0, 0.0, 1.0]
@@ -45,8 +50,9 @@ fn cook_anisotropic(context: &CookContext<'_>) -> CookResult {
     let sin_a = angle.sin();
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
-        let dx = u - 0.5;
-        let dy = v - 0.5;
+        let (tu, tv) = super::legacy::tile_coords(context, u, v, 1.0);
+        let dx = tu.rem_euclid(1.0) - 0.5;
+        let dy = tv.rem_euclid(1.0) - 0.5;
 
         let rot_x = dx * cos_a - dy * sin_a;
         let rot_y = dx * sin_a + dy * cos_a;

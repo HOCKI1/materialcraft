@@ -22,8 +22,7 @@ fn test_bevel_on_square_mask() {
 
     let inputs = vec![Some(mask)];
     let mut params = BTreeMap::new();
-    params.insert("distance".to_string(), Value::Float(16.0));
-    params.insert("curve_type".to_string(), Value::Enum(0)); // Linear
+    params.insert("distance".to_string(), Value::Float(1.0));
 
     let resource = |_name: &str| None;
     let vars = BTreeMap::new();

@@ -2,17 +2,17 @@ use super::CATEGORY;
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
 
-pub const ALGORITHMS: &[&str] = &["Reoriented (RNM)", "Whiteout", "Partial Derivative"];
+pub const TECHNIQUES: &[&str] = &["Whiteout", "Channel Mixer", "Detail Oriented"];
 
 pub(crate) fn definition() -> NodeDefinition {
     node("normal_combine", "Normal Combine", CATEGORY)
-        .desc("Blends a base normal map with a detail normal map using Reoriented Normal Mapping (RNM) or alternative algorithms.")
+        .desc("Blends a base normal map with a detail normal map using the Whiteout, Channel Mixer or Detail Oriented (reoriented) technique.")
         .color_in("base", "Base Normal")
         .color_in("detail", "Detail Normal")
         .primary_input("base")
         .gray_in("mask", "Mask")
         .float("detail_intensity", "Detail intensity", 1.0, 0.0, 5.0)
-        .choice("algorithm", "Algorithm", ALGORITHMS, 0)
+        .choice("technique", "Technique", TECHNIQUES, 0)
         .color_out()
         .cook(cook)
 }
@@ -24,7 +24,7 @@ fn cook(context: &CookContext<'_>) -> CookResult {
 
     let intensity = context.f("detail_intensity");
     let intensity = if intensity.is_finite() { intensity.max(0.0) } else { 1.0 };
-    let algorithm = context.i("algorithm");
+    let technique = context.i("technique");
 
     Ok(vec![Image::generate(context.w, context.h, Kind::Color, |x, y| {
         let (x, y) = (x as i64, y as i64);
@@ -58,17 +58,17 @@ fn cook(context: &CookContext<'_>) -> CookResult {
         let (x2, y2, z2) = if len2 > 1e-6 && len2.is_finite() { (d_x / len2, d_y / len2, d_z / len2) } else { (0.0, 0.0, 1.0) };
 
         // Combine using selected algorithm
-        let (rx, ry, rz) = match algorithm {
-            // Whiteout blending
-            1 => (x1 + x2, y1 + y2, z1 * z2),
-            // Partial Derivative blending
-            2 => (x1 * z2 + x2 * z1, y1 * z2 + y2 * z1, z1 * z2),
-            // Reoriented Normal Mapping (RNM) - default
-            _ => {
+        let (rx, ry, rz) = match technique {
+            // Channel Mixer: slopes add, the base keeps its blue channel
+            1 => (x1 + x2, y1 + y2, z1),
+            // Detail Oriented: reoriented normal mapping keeps the detail intact on tilted bases
+            2 => {
                 let t_z = (z1 + 1.0).max(1e-4);
                 let k = z2 - (x1 * x2 + y1 * y2) / t_z;
                 (x1 * k + x2, y1 * k + y2, t_z * k - z2)
             }
+            // Whiteout
+            _ => (x1 + x2, y1 + y2, z1 * z2),
         };
 
         let r_len = (rx * rx + ry * ry + rz * rz).sqrt();

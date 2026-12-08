@@ -11,6 +11,7 @@ pub(crate) fn definition_color_blend() -> NodeDefinition {
         .color_in("background", "Background (Base)")
         .gray_in("mask", "Mask")
         .float("opacity", "Opacity", 1.0, 0.0, 1.0)
+        .boolean("alpha_blending", "Alpha Blending", false)
         .color_out()
         .cook(cook_color_blend)
 }
@@ -23,6 +24,7 @@ pub(crate) fn definition_color_burn() -> NodeDefinition {
         .any_in("background", "Background")
         .gray_in("mask", "Mask")
         .float("opacity", "Opacity", 1.0, 0.0, 1.0)
+        .boolean("alpha_blending", "Alpha Blending", false)
         .any_out()
         .cook(cook_color_burn)
 }
@@ -35,6 +37,7 @@ pub(crate) fn definition_color_dodge() -> NodeDefinition {
         .any_in("background", "Background")
         .gray_in("mask", "Mask")
         .float("opacity", "Opacity", 1.0, 0.0, 1.0)
+        .boolean("alpha_blending", "Alpha Blending", false)
         .any_out()
         .cook(cook_color_dodge)
 }
@@ -47,6 +50,7 @@ pub(crate) fn definition_difference() -> NodeDefinition {
         .any_in("background", "Background")
         .gray_in("mask", "Mask")
         .float("opacity", "Opacity", 1.0, 0.0, 1.0)
+        .boolean("alpha_blending", "Alpha Blending", false)
         .any_out()
         .cook(cook_difference)
 }
@@ -59,6 +63,7 @@ pub(crate) fn definition_dissolve() -> NodeDefinition {
         .any_in("background", "Background")
         .gray_in("mask", "Mask")
         .float("opacity", "Opacity", 0.5, 0.0, 1.0)
+        .boolean("alpha_blending", "Alpha Blending", false)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .any_out()
         .cook(cook_dissolve)
@@ -72,6 +77,7 @@ pub(crate) fn definition_linear_burn() -> NodeDefinition {
         .any_in("background", "Background")
         .gray_in("mask", "Mask")
         .float("opacity", "Opacity", 1.0, 0.0, 1.0)
+        .boolean("alpha_blending", "Alpha Blending", false)
         .any_out()
         .cook(cook_linear_burn)
 }
@@ -84,32 +90,55 @@ pub(crate) fn definition_luminosity_blend() -> NodeDefinition {
         .color_in("background", "Background (Base Color)")
         .gray_in("mask", "Mask")
         .float("opacity", "Opacity", 1.0, 0.0, 1.0)
+        .boolean("alpha_blending", "Alpha Blending", false)
         .color_out()
         .cook(cook_luminosity_blend)
 }
 
 pub(crate) fn definition_switch() -> NodeDefinition {
     node("switch", "Switch", CATEGORY)
-        .desc("Selects between two inputs (Input 1 when False, Input 2 when True).")
-        .any_in("input1", "Input 1 (False)")
+        .desc("Passes through one of two inputs unmodified: Input 1 when Switch is True, Input 2 when False.")
+        .any_in("input1", "Input 1 (True)")
         .primary_input("input1")
-        .any_in("input2", "Input 2 (True)")
-        .boolean("switch", "Switch Selection", false)
+        .any_in("input2", "Input 2 (False)")
+        .boolean("switch", "Switch", true)
         .any_out()
         .cook(cook_switch)
 }
 
+const MULTI_SWITCH_PORTS: [(&str, &str); 20] = [
+    ("input1", "Input 1"),
+    ("input2", "Input 2"),
+    ("input3", "Input 3"),
+    ("input4", "Input 4"),
+    ("input5", "Input 5"),
+    ("input6", "Input 6"),
+    ("input7", "Input 7"),
+    ("input8", "Input 8"),
+    ("input9", "Input 9"),
+    ("input10", "Input 10"),
+    ("input11", "Input 11"),
+    ("input12", "Input 12"),
+    ("input13", "Input 13"),
+    ("input14", "Input 14"),
+    ("input15", "Input 15"),
+    ("input16", "Input 16"),
+    ("input17", "Input 17"),
+    ("input18", "Input 18"),
+    ("input19", "Input 19"),
+    ("input20", "Input 20"),
+];
+
 pub(crate) fn definition_multi_switch() -> NodeDefinition {
-    node("multi_switch", "Multi Switch", CATEGORY)
-        .desc("Selects one stream out of up to 4 input streams via index selector.")
-        .any_in("input1", "Input 1")
-        .primary_input("input1")
-        .any_in("input2", "Input 2")
-        .any_in("input3", "Input 3")
-        .any_in("input4", "Input 4")
-        .choice("selection", "Selection", &["Input 1", "Input 2", "Input 3", "Input 4"], 0)
-        .any_out()
-        .cook(cook_multi_switch)
+    let mut builder = node("multi_switch", "Multi Switch", CATEGORY)
+        .desc("Passes through only the input chosen by Input Selection (1 to 20), unmodified. Input Number sets how many inputs are in use.");
+    for (index, (id, label)) in MULTI_SWITCH_PORTS.iter().enumerate() {
+        builder = builder.any_in(id, label);
+        if index == 0 {
+            builder = builder.primary_input(id);
+        }
+    }
+    builder.int("input_number", "Input Number", 4, 2, 20).int("selection", "Input Selection", 1, 1, 20).any_out().cook(cook_multi_switch)
 }
 
 fn rgb_to_hsl(rgb: [f32; 3]) -> [f32; 3] {
@@ -163,6 +192,7 @@ fn cook_color_blend(context: &CookContext<'_>) -> CookResult {
     let bg = context.any_or(1, Kind::Color, [0.0, 0.0, 0.0, 1.0]);
     let mask = context.sized(2).map(|m| m.to_gray());
     let opacity = context.f("opacity").clamp(0.0, 1.0);
+    let alpha_blend = context.b("alpha_blending");
     let (w, h) = (context.w, context.h);
     let tile = context.tile;
 
@@ -178,7 +208,12 @@ fn cook_color_blend(context: &CookContext<'_>) -> CookResult {
         // Color blend: Hue and Saturation from foreground, Luminance from background
         let blended = hsl_to_rgb([hsl_f[0], hsl_f[1], hsl_b[2]]);
 
-        [b[0] * (1.0 - m) + blended[0] * m, b[1] * (1.0 - m) + blended[1] * m, b[2] * (1.0 - m) + blended[2] * m, b[3]]
+        [
+            b[0] * (1.0 - m) + blended[0] * m,
+            b[1] * (1.0 - m) + blended[1] * m,
+            b[2] * (1.0 - m) + blended[2] * m,
+            if alpha_blend { b[3] * (1.0 - m) + f[3] * m } else { b[3] },
+        ]
     })])
 }
 
@@ -187,6 +222,7 @@ fn cook_luminosity_blend(context: &CookContext<'_>) -> CookResult {
     let bg = context.any_or(1, Kind::Color, [0.0, 0.0, 0.0, 1.0]);
     let mask = context.sized(2).map(|m| m.to_gray());
     let opacity = context.f("opacity").clamp(0.0, 1.0);
+    let alpha_blend = context.b("alpha_blending");
     let (w, h) = (context.w, context.h);
     let tile = context.tile;
 
@@ -202,7 +238,12 @@ fn cook_luminosity_blend(context: &CookContext<'_>) -> CookResult {
         // Luminosity blend: Hue and Saturation from background, Luminance from foreground
         let blended = hsl_to_rgb([hsl_b[0], hsl_b[1], hsl_f[2]]);
 
-        [b[0] * (1.0 - m) + blended[0] * m, b[1] * (1.0 - m) + blended[1] * m, b[2] * (1.0 - m) + blended[2] * m, b[3]]
+        [
+            b[0] * (1.0 - m) + blended[0] * m,
+            b[1] * (1.0 - m) + blended[1] * m,
+            b[2] * (1.0 - m) + blended[2] * m,
+            if alpha_blend { b[3] * (1.0 - m) + f[3] * m } else { b[3] },
+        ]
     })])
 }
 
@@ -211,6 +252,7 @@ fn cook_color_burn(context: &CookContext<'_>) -> CookResult {
     let bg = context.any_or(1, Kind::Color, [1.0, 1.0, 1.0, 1.0]);
     let mask = context.sized(2).map(|m| m.to_gray());
     let opacity = context.f("opacity").clamp(0.0, 1.0);
+    let alpha_blend = context.b("alpha_blending");
     let (w, h) = (context.w, context.h);
     let tile = context.tile;
 
@@ -221,7 +263,12 @@ fn cook_color_burn(context: &CookContext<'_>) -> CookResult {
         let m = mask.as_ref().map_or(1.0, |m| m.get_gray(x, y, tile)) * opacity;
 
         let burn = |b: f32, f: f32| if f <= 0.0 { 0.0 } else { (1.0 - ((1.0 - b) / f).min(1.0)).max(0.0) };
-        [b[0] * (1.0 - m) + burn(b[0], f[0]) * m, b[1] * (1.0 - m) + burn(b[1], f[1]) * m, b[2] * (1.0 - m) + burn(b[2], f[2]) * m, b[3]]
+        [
+            b[0] * (1.0 - m) + burn(b[0], f[0]) * m,
+            b[1] * (1.0 - m) + burn(b[1], f[1]) * m,
+            b[2] * (1.0 - m) + burn(b[2], f[2]) * m,
+            if alpha_blend { b[3] * (1.0 - m) + f[3] * m } else { b[3] },
+        ]
     })])
 }
 
@@ -230,6 +277,7 @@ fn cook_color_dodge(context: &CookContext<'_>) -> CookResult {
     let bg = context.any_or(1, Kind::Color, [0.0, 0.0, 0.0, 1.0]);
     let mask = context.sized(2).map(|m| m.to_gray());
     let opacity = context.f("opacity").clamp(0.0, 1.0);
+    let alpha_blend = context.b("alpha_blending");
     let (w, h) = (context.w, context.h);
     let tile = context.tile;
 
@@ -240,7 +288,12 @@ fn cook_color_dodge(context: &CookContext<'_>) -> CookResult {
         let m = mask.as_ref().map_or(1.0, |m| m.get_gray(x, y, tile)) * opacity;
 
         let dodge = |b: f32, f: f32| if f >= 1.0 { 1.0 } else { (b / (1.0 - f)).min(1.0) };
-        [b[0] * (1.0 - m) + dodge(b[0], f[0]) * m, b[1] * (1.0 - m) + dodge(b[1], f[1]) * m, b[2] * (1.0 - m) + dodge(b[2], f[2]) * m, b[3]]
+        [
+            b[0] * (1.0 - m) + dodge(b[0], f[0]) * m,
+            b[1] * (1.0 - m) + dodge(b[1], f[1]) * m,
+            b[2] * (1.0 - m) + dodge(b[2], f[2]) * m,
+            if alpha_blend { b[3] * (1.0 - m) + f[3] * m } else { b[3] },
+        ]
     })])
 }
 
@@ -249,6 +302,7 @@ fn cook_difference(context: &CookContext<'_>) -> CookResult {
     let bg = context.any_or(1, Kind::Color, [0.0, 0.0, 0.0, 1.0]);
     let mask = context.sized(2).map(|m| m.to_gray());
     let opacity = context.f("opacity").clamp(0.0, 1.0);
+    let alpha_blend = context.b("alpha_blending");
     let (w, h) = (context.w, context.h);
     let tile = context.tile;
 
@@ -259,7 +313,12 @@ fn cook_difference(context: &CookContext<'_>) -> CookResult {
         let m = mask.as_ref().map_or(1.0, |m| m.get_gray(x, y, tile)) * opacity;
 
         let diff = |b: f32, f: f32| (b - f).abs();
-        [b[0] * (1.0 - m) + diff(b[0], f[0]) * m, b[1] * (1.0 - m) + diff(b[1], f[1]) * m, b[2] * (1.0 - m) + diff(b[2], f[2]) * m, b[3]]
+        [
+            b[0] * (1.0 - m) + diff(b[0], f[0]) * m,
+            b[1] * (1.0 - m) + diff(b[1], f[1]) * m,
+            b[2] * (1.0 - m) + diff(b[2], f[2]) * m,
+            if alpha_blend { b[3] * (1.0 - m) + f[3] * m } else { b[3] },
+        ]
     })])
 }
 
@@ -268,6 +327,7 @@ fn cook_dissolve(context: &CookContext<'_>) -> CookResult {
     let bg = context.any_or(1, Kind::Color, [0.0, 0.0, 0.0, 1.0]);
     let mask = context.sized(2).map(|m| m.to_gray());
     let opacity = context.f("opacity").clamp(0.0, 1.0);
+    let alpha_blend = context.b("alpha_blending");
     let seed = context.i("seed").max(0) as u32;
     let (w, h) = (context.w, context.h);
     let tile = context.tile;
@@ -279,7 +339,15 @@ fn cook_dissolve(context: &CookContext<'_>) -> CookResult {
         let m = mask.as_ref().map_or(1.0, |m| m.get_gray(x, y, tile)) * opacity;
 
         let pixel_hash = ((x as u32).wrapping_mul(0x1f1f1f1f) ^ (y as u32).wrapping_mul(0x85ebca6b) ^ seed) as f32 / 4_294_967_295.0;
-        if pixel_hash < m { f } else { b }
+        if pixel_hash < m {
+            let mut picked = f;
+            if !alpha_blend {
+                picked[3] = b[3];
+            }
+            picked
+        } else {
+            b
+        }
     })])
 }
 
@@ -288,6 +356,7 @@ fn cook_linear_burn(context: &CookContext<'_>) -> CookResult {
     let bg = context.any_or(1, Kind::Color, [1.0, 1.0, 1.0, 1.0]);
     let mask = context.sized(2).map(|m| m.to_gray());
     let opacity = context.f("opacity").clamp(0.0, 1.0);
+    let alpha_blend = context.b("alpha_blending");
     let (w, h) = (context.w, context.h);
     let tile = context.tile;
 
@@ -298,18 +367,29 @@ fn cook_linear_burn(context: &CookContext<'_>) -> CookResult {
         let m = mask.as_ref().map_or(1.0, |m| m.get_gray(x, y, tile)) * opacity;
 
         let l_burn = |b: f32, f: f32| (b + f - 1.0).clamp(0.0, 1.0);
-        [b[0] * (1.0 - m) + l_burn(b[0], f[0]) * m, b[1] * (1.0 - m) + l_burn(b[1], f[1]) * m, b[2] * (1.0 - m) + l_burn(b[2], f[2]) * m, b[3]]
+        [
+            b[0] * (1.0 - m) + l_burn(b[0], f[0]) * m,
+            b[1] * (1.0 - m) + l_burn(b[1], f[1]) * m,
+            b[2] * (1.0 - m) + l_burn(b[2], f[2]) * m,
+            if alpha_blend { b[3] * (1.0 - m) + f[3] * m } else { b[3] },
+        ]
     })])
 }
 
 fn cook_switch(context: &CookContext<'_>) -> CookResult {
-    let sel = context.b("switch");
-    if sel { Ok(vec![context.any_or(1, Kind::Color, [0.0, 0.0, 0.0, 1.0])]) } else { Ok(vec![context.any_or(0, Kind::Color, [1.0, 1.0, 1.0, 1.0])]) }
+    // True selects Input 1, False selects Input 2
+    if context.b("switch") {
+        Ok(vec![context.any_or(0, Kind::Color, [1.0, 1.0, 1.0, 1.0])])
+    } else {
+        Ok(vec![context.any_or(1, Kind::Color, [0.0, 0.0, 0.0, 1.0])])
+    }
 }
 
 fn cook_multi_switch(context: &CookContext<'_>) -> CookResult {
-    let sel = context.i("selection").clamp(0, 3) as usize;
-    Ok(vec![context.any_or(sel, Kind::Color, [0.0, 0.0, 0.0, 1.0])])
+    // Input Selection is 1-based and limited to the Input Number inputs in use
+    let count = context.i("input_number").clamp(2, 20);
+    let index = (context.i("selection").clamp(1, 20).min(count) - 1) as usize;
+    Ok(vec![context.any_or(index, Kind::Color, [0.0, 0.0, 0.0, 1.0])])
 }
 
 pub(crate) fn defs() -> Vec<NodeDefinition> {

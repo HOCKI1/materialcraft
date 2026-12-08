@@ -5,12 +5,14 @@ use std::f32::consts::PI;
 
 pub(crate) fn definition() -> NodeDefinition {
     node("anisotropic_blur", "Anisotropic Blur", CATEGORY)
-        .desc("Blurs an input image along directions defined by an angle/vector map.")
+        .desc("Blurs with an elongated kernel: anisotropy squeezes the kernel into a line along the angle. An optional angle map adds a per-pixel rotation.")
         .any_in("input", "Input")
         .primary_input("input")
         .gray_in("angle_map", "Angle Map")
-        .float("intensity", "Intensity", 4.0, 0.0, 32.0)
-        .int("samples", "Samples", 16, 4, 64)
+        .float("intensity", "Intensity", 4.0, 0.0, 16.0)
+        .float("anisotropy", "Anisotropy", 0.8, 0.0, 1.0)
+        .float("angle", "Angle", 0.0, 0.0, 1.0)
+        .float("quality", "Quality", 0.5, 0.0, 1.0)
         .any_out()
         .cook(cook)
 }
@@ -19,7 +21,10 @@ fn cook(context: &CookContext<'_>) -> CookResult {
     let input = context.any_or(0, Kind::Gray, [0.0; 4]);
     let angle_map = context.sized(1);
     let intensity = context.f("intensity").clamp(0.0, 64.0);
-    let samples = context.i("samples").clamp(4, 64) as usize;
+    let anisotropy = context.f("anisotropy").clamp(0.0, 1.0);
+    let base_angle = context.f("angle") * PI * 2.0;
+    let quality = context.f("quality").clamp(0.0, 1.0);
+    let samples = (16.0 + quality * 48.0) as usize;
     let tiling = context.tiling_axes();
     let kind = input.kind();
 
@@ -27,28 +32,25 @@ fn cook(context: &CookContext<'_>) -> CookResult {
         return Ok(vec![input]);
     }
 
-    let inv_res = 1.0 / context.w.max(context.h) as f32;
-    let half_samples = (samples / 2).max(1) as f32;
-    let step_scale = intensity * inv_res / half_samples;
+    let radius = intensity / 256.0;
+    let minor = 1.0 - anisotropy;
+    let golden_angle = 2.399_963_2f32;
 
     Ok(vec![craft_texture::Image::generate_uv(context.w, context.h, kind, |u, v| {
-        let angle = angle_map.as_ref().map_or(0.0, |m| m.sample_axes(u, v, tiling)[0]) * PI * 2.0;
-        let cos_a = angle.cos();
-        let sin_a = angle.sin();
+        let angle = base_angle + angle_map.as_ref().map_or(0.0, |m| m.sample_axes(u, v, tiling)[0]) * PI * 2.0;
+        let (sin_a, cos_a) = angle.sin_cos();
 
         let mut accum = [0.0f32; 4];
         let mut total_w = 0.0f32;
 
         for s in 0..samples {
-            let offset = (s as f32 - half_samples) * step_scale;
-            let sample_u = u + cos_a * offset;
-            let sample_v = v + sin_a * offset;
-            let p = input.sample_axes(sample_u, sample_v, tiling);
-
-            // Gaussian bell weighting along sample line
-            let dist_norm = (s as f32 - half_samples) / half_samples;
-            let weight = (-dist_norm * dist_norm * 2.0).exp();
-
+            let frac = (s as f32 + 0.5) / samples as f32;
+            let r = frac.sqrt() * radius;
+            let theta = s as f32 * golden_angle;
+            let lx = theta.cos() * r;
+            let ly = theta.sin() * r * minor;
+            let p = input.sample_axes(u + cos_a * lx - sin_a * ly, v + sin_a * lx + cos_a * ly, tiling);
+            let weight = (-2.0 * frac * frac).exp();
             for c in 0..4 {
                 accum[c] += p[c] * weight;
             }
