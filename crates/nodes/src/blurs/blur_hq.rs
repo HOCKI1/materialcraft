@@ -7,14 +7,14 @@ pub(crate) fn definition() -> NodeDefinition {
         .desc("High quality multi-pass Gaussian blur with precise fractional radius.")
         .any_in("input", "Input")
         .primary_input("input")
-        .float("intensity", "Intensity", 4.0, 0.0, 64.0)
+        .float("intensity", "Intensity", 10.0, 0.0, 64.0)
         .any_out()
         .cook(cook)
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
     let input = context.any_or(0, Kind::Gray, [0.0; 4]);
-    let intensity = context.f("intensity").clamp(0.0, 64.0);
+    let intensity = context.f("intensity").clamp(0.0, 64.0) / 2.0;
     let tile = context.tile;
 
     if intensity <= 1e-4 {
