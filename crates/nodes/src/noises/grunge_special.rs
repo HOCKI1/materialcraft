@@ -1,7 +1,9 @@
 use super::CATEGORY;
+use super::grunge_map::tone;
+use super::perlin::sample_perlin_fbm;
 use crate::{CookContext, CookResult, NodeDefinition, node};
 use craft_texture::{Image, Kind};
-use std::f32::consts::PI;
+use materialcraft_core::Value;
 
 pub(crate) fn concrete_definition() -> NodeDefinition {
     node("grunge_concrete", "Grunge Concrete", CATEGORY)
@@ -20,7 +22,7 @@ pub(crate) fn damas_definition() -> NodeDefinition {
         .float("contrast", "Contrast", 1.5, 0.2, 5.0)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(|ctx| cook_grunge(ctx, 1.5, 0.45, 5, 202))
+        .cook(|ctx| cook_grunge(ctx, 1.5, 0.5, 5, 202))
 }
 
 pub(crate) fn galvanic_large_definition() -> NodeDefinition {
@@ -80,7 +82,7 @@ pub(crate) fn rust_fine_definition() -> NodeDefinition {
         .float("contrast", "Contrast", 2.2, 0.5, 6.0)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(|ctx| cook_grunge(ctx, 2.2, 0.4, 6, 404))
+        .cook(|ctx| cook_grunge(ctx, 2.2, 0.56, 6, 404))
 }
 
 pub(crate) fn scratches_dirty_definition() -> NodeDefinition {
@@ -90,7 +92,7 @@ pub(crate) fn scratches_dirty_definition() -> NodeDefinition {
         .float("density", "Density", 0.5, 0.1, 1.0)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(|ctx| cook_scratches(ctx, 1.5))
+        .cook(|ctx| cook_scratches(ctx, 1.5, false))
 }
 
 pub(crate) fn scratches_fine_definition() -> NodeDefinition {
@@ -100,7 +102,7 @@ pub(crate) fn scratches_fine_definition() -> NodeDefinition {
         .float("density", "Density", 0.4, 0.1, 1.0)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(|ctx| cook_scratches(ctx, 0.8))
+        .cook(|ctx| cook_scratches(ctx, 0.8, false))
 }
 
 pub(crate) fn scratches_rough_definition() -> NodeDefinition {
@@ -110,7 +112,7 @@ pub(crate) fn scratches_rough_definition() -> NodeDefinition {
         .float("density", "Density", 0.6, 0.1, 1.0)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(|ctx| cook_scratches(ctx, 2.5))
+        .cook(|ctx| cook_scratches(ctx, 2.5, false))
 }
 
 pub(crate) fn shavings_definition() -> NodeDefinition {
@@ -120,7 +122,7 @@ pub(crate) fn shavings_definition() -> NodeDefinition {
         .float("density", "Density", 0.5, 0.1, 1.0)
         .int("seed", "Random Seed", 1234, 0, 100000)
         .gray_out()
-        .cook(|ctx| cook_scratches(ctx, 1.8))
+        .cook(|ctx| cook_scratches(ctx, 1.8, true))
 }
 
 pub(crate) fn splashes_dusty_definition() -> NodeDefinition {
@@ -153,21 +155,30 @@ pub(crate) fn spots_dirty_definition() -> NodeDefinition {
         .cook(|ctx| cook_splashes(ctx, true))
 }
 
+/// A parameter when the node defines it, else the node's built-in value
+fn param_or(context: &CookContext<'_>, id: &str, fallback: f32) -> f32 {
+    context.value(id).and_then(Value::as_f32).filter(|v| v.is_finite()).unwrap_or(fallback)
+}
+
 fn cook_grunge(context: &CookContext<'_>, contrast: f32, balance: f32, octaves: usize, seed_off: u32) -> CookResult {
     let (w, h) = (context.w, context.h);
     let scale = context.f("scale").clamp(1.0, 64.0);
     let seed = context.i("seed").max(0) as u32;
+    let contrast = param_or(context, "contrast", contrast).max(0.0);
+    // Rougher means the fine octaves keep more of their weight
+    let persistence = 0.3 + param_or(context, "roughness", 0.4).clamp(0.0, 1.0) * 0.5;
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
-        let n1 = super::perlin::sample_perlin_fbm(u, v, scale, octaves, 0.6, 2.0, seed.wrapping_add(seed_off));
-        let n2 = super::perlin::sample_perlin_fbm(u + 0.3, v + 0.7, scale * 2.5, 3, 0.7, 2.2, seed.wrapping_add(seed_off * 2));
+        let n1 = sample_perlin_fbm(u, v, scale, octaves, persistence, 2.0, seed.wrapping_add(seed_off));
+        let n2 = sample_perlin_fbm(u + 0.3, v + 0.7, scale * 2.5, 3, 0.7, 2.2, seed.wrapping_add(seed_off * 2));
         let raw = n1 * 0.7 + n2 * 0.3;
-        let val = ((raw - balance) * contrast + 0.5).clamp(0.0, 1.0);
-        [val, 0.0, 0.0, 1.0]
+        let val = tone(raw - balance, 0.5, contrast);
+        [val, val, val, 1.0]
     })])
 }
 
 fn cook_galvanic(context: &CookContext<'_>, scale_mult: f32) -> CookResult {
+    let contrast = context.f("contrast").max(0.0);
     let (w, h) = (context.w, context.h);
     let scale = context.f("scale").clamp(1.0, 64.0) * scale_mult;
     let seed = context.i("seed").max(0) as u32;
@@ -205,7 +216,7 @@ fn cook_galvanic(context: &CookContext<'_>, scale_mult: f32) -> CookResult {
         }
 
         let edge = (d2 - d1).clamp(0.0, 1.0);
-        let val = (edge * 0.5 + f_val * 0.5).clamp(0.0, 1.0);
+        let val = ((edge * 0.5 + f_val * 0.5 - 0.5) * contrast * 0.55 + 0.5).clamp(0.0, 1.0);
         [val, 0.0, 0.0, 1.0]
     })])
 }
@@ -228,29 +239,42 @@ fn cook_leaks(context: &CookContext<'_>) -> CookResult {
     })])
 }
 
-fn cook_scratches(context: &CookContext<'_>, strength: f32) -> CookResult {
+/// Thin lines where long, stretched noise crosses zero, in patches. Integer stretches and shears keep it tiling.
+fn cook_scratches(context: &CookContext<'_>, strength: f32, curly: bool) -> CookResult {
     let (w, h) = (context.w, context.h);
     let scale = context.f("scale").clamp(1.0, 64.0);
     let density = context.f("density").clamp(0.05, 1.0);
     let seed = context.i("seed").max(0) as u32;
+    let width = (0.012 + density * 0.03) * if curly { 2.0 } else { 1.0 };
+    let period = (scale * 0.25).round().max(2.0);
 
     Ok(vec![Image::generate_uv(w, h, Kind::Gray, |u, v| {
+        let (u, v) = if curly {
+            (
+                u + 0.08 * (sample_perlin_fbm(u, v, 3.0, 2, 0.5, 2.0, seed.wrapping_add(7)) - 0.5),
+                v + 0.02 * (sample_perlin_fbm(u, v, 5.0, 2, 0.5, 2.0, seed.wrapping_add(13)) - 0.5),
+            )
+        } else {
+            (u, v)
+        };
+
         let mut accum = 0.0f32;
-        for i in 0..3 {
-            let angle = (i as f32 * (PI / 3.0)) + (seed as f32 * 0.1);
-            let rx = (u * angle.cos() - v * angle.sin()) / 12.0;
-            let ry = u * angle.sin() + v * angle.cos();
-            let n = super::perlin::sample_perlin_fbm(rx, ry, scale, 3, 0.7, 2.0, seed.wrapping_add((i as u32) * 555));
-            let th = 1.0 - density * 0.3;
-            if n > th {
-                accum = accum.max(((n - th) / (1.0 - th)) * strength);
-            }
+        for (i, shear) in [0.0f32, 0.25, -0.5].into_iter().enumerate() {
+            // Each direction lives in its own patches, so scratches do not pile into a mesh
+            let patches = sample_perlin_fbm(u, v, 3.0, 2, 0.5, 2.0, seed.wrapping_add(9 + i as u32 * 31)) - 0.5 + (density - 0.5) * 0.3;
+            let gate = ((patches - 0.02) / 0.1).clamp(0.0, 1.0);
+            let n = sample_perlin_fbm(u, (v + shear * u) * 4.0, period, 2, 0.5, 2.0, seed.wrapping_add(i as u32 * 555)) - 0.5;
+            let line = (1.0 - n.abs() / width).max(0.0);
+            accum = accum.max(line * line * gate * strength);
         }
-        [accum.clamp(0.0, 1.0), 0.0, 0.0, 1.0]
+        let value = accum.clamp(0.0, 1.0);
+        [value, value, value, 1.0]
     })])
 }
 
 fn cook_splashes(context: &CookContext<'_>, dirty: bool) -> CookResult {
+    let chance = param_or(context, "density", 0.5).clamp(0.0, 1.0) * 80.0;
+    let contrast = param_or(context, "contrast", 2.0).max(0.0) * 0.5;
     let (w, h) = (context.w, context.h);
     let scale = context.f("scale").clamp(1.0, 64.0);
     let seed = context.i("seed").max(0) as u32;
@@ -271,7 +295,7 @@ fn cook_splashes(context: &CookContext<'_>, dirty: bool) -> CookResult {
                 let h2 = crate::random::hash(h1);
                 let h3 = crate::random::hash(h2);
 
-                if (h3 % 100) > 40 {
+                if (h3 % 100) as f32 >= chance {
                     continue;
                 }
 
@@ -291,6 +315,7 @@ fn cook_splashes(context: &CookContext<'_>, dirty: bool) -> CookResult {
                 }
             }
         }
-        [sum.clamp(0.0, 1.0), 0.0, 0.0, 1.0]
+        let value = (sum * contrast).clamp(0.0, 1.0);
+        [value, value, value, 1.0]
     })])
 }

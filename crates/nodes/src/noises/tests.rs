@@ -105,3 +105,38 @@ fn test_grunge_map() {
     let data = images[0].data();
     assert!(data.iter().all(|v| (0.0..=1.0).contains(v)));
 }
+
+fn grunge_ids() -> Vec<String> {
+    crate::catalog().iter().map(|definition| definition.id.to_string()).filter(|id| id.starts_with("grunge")).collect()
+}
+
+#[test]
+fn every_grunge_node_draws_a_usable_map() {
+    for id in grunge_ids() {
+        let image = &cook(&id, &[], 64)[0];
+        let values: Vec<f32> = (0..64).flat_map(|y| (0..64).map(move |x| (x, y))).map(|(x, y)| image.get(x, y, false)[0]).collect();
+        let (low, high) = values.iter().fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(*v), high.max(*v)));
+        let mean = values.iter().sum::<f32>() / values.len() as f32;
+
+        assert!(high - low > 0.5, "{id} is flat: {low}..{high}");
+        assert!(mean > 0.01 && mean < 0.99, "{id} is almost all black or white, mean {mean}");
+    }
+}
+
+#[test]
+fn grunge_maps_differ_from_each_other_and_follow_their_parameters() {
+    let ids: Vec<String> = grunge_ids().into_iter().filter(|id| id.starts_with("grunge_map")).collect();
+    let maps: Vec<Vec<f32>> = ids.iter().map(|id| cook(id, &[], 32)[0].data().to_vec()).collect();
+    for (a, first) in maps.iter().enumerate() {
+        for (b, second) in maps.iter().enumerate().skip(a + 1) {
+            let difference = first.iter().zip(second).map(|(x, y)| (x - y).abs()).sum::<f32>() / first.len() as f32;
+            assert!(difference > 0.05, "{} and {} are nearly the same map", ids[a], ids[b]);
+        }
+    }
+
+    let plain = cook("grunge_map_002", &[], 32)[0].data().to_vec();
+    let inverted = cook("grunge_map_002", &[("invert", Value::Bool(true))], 32)[0].data().to_vec();
+    assert!(plain.iter().zip(&inverted).all(|(a, b)| (a + b - 1.0).abs() < 1e-5), "invert flips the map");
+    let shifted = cook("grunge_map_002", &[("disorder", Value::Float(0.5))], 32)[0].data().to_vec();
+    assert_ne!(plain, shifted, "disorder changes the pattern");
+}
