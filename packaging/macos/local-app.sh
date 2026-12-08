@@ -5,7 +5,7 @@
 # architecture; no CLI, no universal binary, no DMG, no notarization. The bundle is ad-hoc signed
 # and has no console window. For release artifacts use packaging/macos/package.sh.
 #
-#   packaging/macos/local-app.sh        # -> dist/local/MaterialCraft.app
+#   packaging/macos/local-app.sh        # -> $DIST/MaterialCraft.app (dist/release)
 set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
@@ -13,7 +13,7 @@ HERE="$ROOT/packaging/macos"
 
 export MACOSX_DEPLOYMENT_TARGET=11.0
 SHORT_VERSION="${VERSION%%-*}"
-OUT="$ROOT/dist/local"
+OUT="$DIST"
 APP="$OUT/MaterialCraft.app"
 
 (cd "$ROOT" && cargo build --profile verify --locked -p materialcraft)
