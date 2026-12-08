@@ -12,6 +12,7 @@ use super::instance_interface::MAX_INPUTS;
 use super::placeholder::{add_placeholder_input, fill_placeholder, placeholder_outputs};
 use super::read_node::ReadNode;
 use super::sbs_value::{SbsValue, exposed_default, sbs_constant, to_natural_value, to_param_value};
+use super::sbs_writer::NATIVE_FILTER_PREFIX;
 use super::type_code;
 use super::warnings::Warnings;
 use super::xml::{child_element, child_value, children_named, parse_floats};
@@ -552,6 +553,25 @@ impl<'text> SbsReader<'text, '_> {
 
                         let inputs = filter.inputs.iter().map(|(sbs, port)| (sbs.to_string(), port.to_string())).collect();
                         ReadNode { id, index, inputs, outputs: all_outputs_to("output"), open_inputs: false }
+                    }
+                    None if let Some(def) = filter_name.strip_prefix(NATIVE_FILTER_PREFIX).and_then(find) => {
+                        let (id, index, node) = push_node(graph, def.id, pos);
+                        if let Some(node) = node {
+                            for param in params.into_iter().flat_map(|p| children_named(p, "parameter")) {
+                                let Some(name) = child_value(param, "name").and_then(|name| name.strip_prefix(NATIVE_FILTER_PREFIX)) else { continue };
+
+                                match def.param(name) {
+                                    Some(param_def) => self.set_param(node, name, &param_def.default, param_def.options.len(), param, &graph_name),
+                                    None => self.warnings.add(format!("`{}`: unknown parameter `{name}` was ignored", def.id)),
+                                }
+                            }
+                            node.base = read_base_params(params, self.warnings);
+                        }
+
+                        let inputs = def.inputs.iter().map(|port| (port.id.to_string(), port.id.to_string())).collect();
+                        // The writer lists the outputs in the definition's order
+                        let outputs = output_uids.iter().zip(&def.outputs).map(|((uid, _), port)| (uid.clone(), port.id.to_string())).collect();
+                        ReadNode { id, index, inputs, outputs, open_inputs: false }
                     }
                     None => {
                         let (id, index, node) = push_node(graph, MISSING_NODE, pos);

@@ -16,6 +16,9 @@ use materialcraft_nodes::find;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
+/// Prefix of the `filter` name of a node that has no SBS counterpart (`materialcraft:gradient_linear`).
+pub(super) const NATIVE_FILTER_PREFIX: &str = "materialcraft:";
+
 pub(super) struct SbsWriter {
     pub(super) last_uid: u64,
     pub(super) external_packages: BTreeMap<String, u64>,
@@ -387,7 +390,16 @@ impl SbsWriter {
                     }
                     out.push_str("</compFilter>");
                 }
-                _ => return Err(FormatError::Io(format!("`{def}` has no native primitive mapping; its SBS graph is required"))),
+                // No SBS filter exists for this node: keep it as a MaterialCraft filter so it survives a save and load
+                (None, Some(catalog_def)) => {
+                    let _ = write!(out, "<compFilter><filter v=\"{NATIVE_FILTER_PREFIX}{}\"/><parameters>{base}", xml_escape(catalog_def.id));
+                    for (name, value) in &node.params {
+                        // Prefixed so a name such as `tiling` cannot collide with an SBS base parameter
+                        out.push_str(&param_xml(&format!("{NATIVE_FILTER_PREFIX}{name}"), value).unwrap_or_default());
+                    }
+                    out.push_str("</parameters></compFilter>");
+                }
+                _ => return Err(FormatError::Io(format!("`{def}` is not a known node and has no SBS graph"))),
             },
         }
 

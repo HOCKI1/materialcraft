@@ -538,3 +538,69 @@ fn inferred_instance_inputs_respect_the_typed_interface_limit() {
     assert!(root.connections.is_empty());
     assert!(restored.warnings.iter().any(|warning| warning.contains("4096-input")));
 }
+
+#[test]
+fn nodes_without_an_sbs_filter_survive_a_save_and_load() {
+    let mut pkg = Package::new("Generators");
+    let mut graph = Graph::new("Gradients");
+    let gradient = graph.add_node("gradient_linear", [0.0, 0.0]);
+    let output = graph.add_node("output", [200.0, 0.0]);
+    graph.connect(gradient, "output", output, "input").unwrap();
+    let node = graph.node_mut(gradient).unwrap();
+    node.params.insert("angle".into(), Value::Float(0.25));
+    node.params.insert("tiling".into(), Value::Int(3));
+    pkg.graphs.push(graph);
+
+    let saved = write_sbs(&pkg).expect("a node without an SBS filter must still save");
+    let loaded = read_sbs(&saved, "generators.sbs", &no_linked_files).unwrap();
+    let graph = &loaded.pkg.graphs[0];
+    let node = graph.nodes.iter().find(|node| node.def == "gradient_linear").expect("the node loads back as itself");
+
+    assert_eq!(node.params.get("angle"), Some(&Value::Float(0.25)));
+    assert_eq!(node.params.get("tiling"), Some(&Value::Int(3)));
+    assert!(graph.connections.iter().any(|wire| wire.from == node.id), "its wire is kept");
+}
+
+/// Every catalog node on one graph, unconnected, first as dropped (no values) and then with each
+/// parameter set to its default: the project saves and every node comes back with its values.
+#[test]
+fn a_graph_holding_every_catalog_node_saves_and_loads() {
+    for with_values in [false, true] {
+        let mut pkg = Package::new("Everything");
+        let mut graph = Graph::new("All");
+        let mut expected: Vec<&str> = Vec::new();
+        for (index, definition) in materialcraft_nodes::catalog().iter().enumerate() {
+            let id = graph.add_node(definition.id, [(index % 20) as f32 * 200.0, (index / 20) as f32 * 200.0]);
+            if with_values && let Ok(node) = graph.node_mut(id) {
+                for parameter in &definition.params {
+                    node.params.insert(parameter.id.to_string(), parameter.default.clone());
+                }
+            }
+            expected.push(definition.id);
+        }
+        pkg.graphs.push(graph);
+
+        let saved = write_sbs(&pkg).unwrap_or_else(|error| panic!("saving every node (values: {with_values}) failed: {error}"));
+        let loaded = read_sbs(&saved, "everything.sbs", &no_linked_files).unwrap();
+        let mut found: Vec<&str> = loaded.pkg.graphs[0].nodes.iter().map(|node| node.def.as_str()).collect();
+        found.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(found, expected, "the loaded graph holds the same nodes (values: {with_values})");
+        assert!(found.len() > 300, "the catalog holds every node, found {}", found.len());
+
+        if with_values {
+            for node in &loaded.pkg.graphs[0].nodes {
+                let Some(definition) = materialcraft_nodes::find(&node.def) else { continue };
+                // Mapped SBS filters re-read only the values they know; the others carry every value
+                if super::filter_map::filter_by_def(&node.def).is_some() {
+                    continue;
+                }
+
+                for parameter in &definition.params {
+                    let value = node.params.get(parameter.id);
+                    assert!(value.is_none_or(|value| value == &parameter.default), "`{}`.`{}` came back as {value:?}", node.def, parameter.id);
+                }
+            }
+        }
+    }
+}
