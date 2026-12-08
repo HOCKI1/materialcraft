@@ -45,10 +45,15 @@ fn test_shape_disc_and_square() {
 
 #[test]
 fn test_gradient_linear() {
-    let grad = cook("gradient_linear", &[("tiling", Value::Int(1)), ("cycle", Value::Enum(0))], 32);
-    // At x=0 (left) value should be near 0; at x=31 (right) value should be near 1.0
-    let left = grad[0].get(0, 16, false)[0];
-    let right = grad[0].get(31, 16, false)[0];
+    let vertical = cook("gradient_linear", &[("tiling", Value::Int(1)), ("cycle", Value::Enum(0))], 32);
+    let bottom = vertical[0].get(16, 31, false)[0];
+    let top = vertical[0].get(16, 0, false)[0];
+    assert!(bottom < 0.1, "bottom was {bottom}");
+    assert!(top > 0.9, "top was {top}");
+
+    let horizontal = cook("gradient_linear", &[("angle", Value::Float(0.25)), ("tiling", Value::Int(1)), ("cycle", Value::Enum(0))], 32);
+    let left = horizontal[0].get(0, 16, false)[0];
+    let right = horizontal[0].get(31, 16, false)[0];
     assert!(left < 0.1, "left was {left}");
     assert!(right > 0.9, "right was {right}");
 }

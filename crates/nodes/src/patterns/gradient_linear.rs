@@ -51,14 +51,14 @@ pub(crate) fn definition_3() -> NodeDefinition {
 }
 
 fn cook_fixed_cycle(context: &CookContext<'_>, cycle: i32) -> CookResult {
-    let angle = context.f("angle") * PI;
+    let angle = context.f("angle") * 2.0 * PI;
     let tiling = context.i("tiling").max(1) as f32;
     let reverse = context.b("reverse");
     cook_internal(context, angle, tiling, cycle, reverse)
 }
 
 fn cook(context: &CookContext<'_>) -> CookResult {
-    let angle = context.f("angle") * PI;
+    let angle = context.f("angle") * 2.0 * PI;
     let tiling = context.i("tiling").max(1) as f32;
     let cycle = context.i("cycle");
     let reverse = context.b("reverse");
@@ -78,7 +78,7 @@ fn cook_internal(context: &CookContext<'_>, angle: f32, tiling: f32, cycle: i32,
         let dx = u - 0.5;
         let dy = v - 0.5;
 
-        let proj = dx * cos_a - dy * sin_a + 0.5;
+        let proj = dx * sin_a - dy * cos_a + 0.5;
         let scaled = proj * tiling;
 
         let val = match cycle {
